@@ -863,3 +863,10 @@ window.loadSavedText = async () => {
     }
   }, true);
 })();
+
+window.cdb.voices['АВТОР'].preset = 'Александр';
+window.cdb.voices['НИКОЛАЙ'].preset = 'Дмитрий';
+window.cdb.voices['НАТА'].preset = 'Алиса';
+window.cdb.voices['МУЖСКОЙ'].preset = 'Максим';
+window.cdb.voices['ЖЕНСКИЙ'].preset = 'Елена';
+saveComicDB();
