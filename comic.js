@@ -62,3 +62,83 @@ async function appendComicCode() {
 }
 
 initComicApp();
+
+
+function parseEditorToChunks() {
+  const lines = document.getElementById('cEditor').value.split('\n').map(l => l.trim()).filter(Boolean);
+  window.audioChunks = lines.map((line, idx) => {
+    const m = line.match(/^\[([^|\]]+)(?:\|([^\]]+))?\]:\s*(.+)$/);
+    return { idx, role: m ? m[1].trim().toUpperCase() : 'АВТОР', emotion: m && m[2] ? m[2].trim() : '', text: m ? m[3].trim() : line, blob: null, url: '' };
+  });
+  renderChunksList(); setSt('Кусков: ' + window.audioChunks.length);
+}
+function renderChunksList() {
+  const box = document.getElementById('sChunksList'); if (!box) return;
+  box.innerHTML = window.audioChunks.map((c, i) =>
+    '<div class="card" style="padding:7px;margin-top:6px;"><div style="font-size:12px;color:#90caf9;"><b>#' + (i + 1) + ' [' + c.role + (c.emotion ? ' | ' + c.emotion : '') + ']</b></div>' +
+    '<div style="font-size:13px;margin:4px 0;">' + c.text + '</div><div class="row">' +
+    '<button type="button" onclick="synthOneChunk(' + i + ')" style="padding:6px;font-size:12px;margin:0;">🎙️ Озвучить</button>' +
+    (c.url ? '<a href="' + c.url + '" download="part_' + (i + 1) + '_' + c.role + '.mp3" style="flex:1;"><button type="button" style="padding:6px;font-size:12px;margin:0;">💾 Скачать</button></a>' : '') +
+    '</div>' + (c.url ? '<audio controls src="' + c.url + '" style="width:100%;height:32px;margin-top:6px;"></audio>' : '') + '</div>'
+  ).join('');
+}
+async function synthOneChunk(i) {
+  const k = localStorage.getItem('ai_token') || '', c = window.audioChunks[i];
+  if (!k || !c) return alert('Нет ключа VseGPT');
+  const v = window.cdb.voices[c.role] || window.cdb.voices['АВТОР'] || { preset: 'onyx' };
+  setSt('Озвучка #' + (i + 1) + ' (' + c.role + ')...');
+  try {
+    const r = await fetch(VSE_BASE + 'audio/speech', { method: 'POST', headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: document.getElementById('ttsModel').value.trim(), voice: v.preset, input: c.text.replace(/\+/g, ''), response_format: 'mp3' }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    c.blob = await r.blob(); c.url = URL.createObjectURL(c.blob);
+    checkVseBalance(); renderChunksList(); setSt('Кусок #' + (i + 1) + ' готов!');
+  } catch (e) { setSt('Ошибка TTS: ' + e.message, true); }
+}
+async function synthAllChunks() {
+  if (!window.audioChunks.length) parseEditorToChunks();
+  for (let i = 0; i < window.audioChunks.length; i++) if (!window.audioChunks[i].blob) await synthOneChunk(i);
+  setSt('Вся озвучка готова!');
+}
+async function uploadBgMusic(inp) {
+  const f = inp.files[0]; if (!f) return;
+  setSt('Загрузка музыки...');
+  const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+  const fName = 'music/bg_' + Date.now() + '.mp3';
+  const r = await (await fetch(DATA_API + fName, { method: 'PUT', headers: ghHeaders(), body: JSON.stringify({ message: 'bg', content: b64 }) })).json();
+  if (r.content) { window.cdb.music.push({ title: f.name, file: fName }); await saveComicDB(); }
+}
+function generateAmbientTrack() {
+  const desc = document.getElementById('mSynthPrompt').value.trim().toLowerCase();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), sr = ctx.sampleRate, len = sr * 15, buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  const dark = /тревог|страх|ночь|бой|мрак|стикс/.test(desc), rain = /дожд|ветер|шум|улиц/.test(desc);
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const base = dark ? Math.sin(2 * Math.PI * 55 * t) * 0.3 + Math.sin(2 * Math.PI * 82.4 * t) * 0.2 : Math.sin(2 * Math.PI * 130.8 * t) * 0.2 + Math.sin(2 * Math.PI * 196 * t) * 0.15;
+    d[i] = (base + (rain ? (Math.random() * 2 - 1) * 0.12 : 0)) * 0.4;
+  }
+  window.synthBgBuffer = buf; document.getElementById('mTrackSel').value = 'synth'; setSt('Фон создан!');
+}
+async function exportMergedAudio() {
+  const ready = window.audioChunks.filter(c => c.blob);
+  if (!ready.length) return alert('Сначала озвучьте хотя бы один кусок');
+  setSt('Склейка сцены...');
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), decoded = [];
+  for (const c of ready) decoded.push(await ctx.decodeAudioData(await c.blob.arrayBuffer()));
+  const totalLen = decoded.reduce((s, b) => s + b.length, 0), sr = decoded[0].sampleRate, outBuf = ctx.createBuffer(1, totalLen, sr), outData = outBuf.getChannelData(0);
+  let off = 0;
+  for (const b of decoded) { outData.set(b.getChannelData(0), off); off += b.length; }
+  const mSel = document.getElementById('mTrackSel').value, vol = Math.max(0, Math.min(100, Number(document.getElementById('mVol').value) || 15)) / 100;
+  let bgBuf = mSel === 'synth' ? window.synthBgBuffer : null;
+  if (!bgBuf && mSel !== '' && window.cdb.music[mSel]) {
+    const m = await (await fetch(DATA_API + window.cdb.music[mSel].file, { headers: ghHeaders() })).json();
+    if (m.content) bgBuf = await ctx.decodeAudioData(Uint8Array.from(atob(m.content.replace(/\n/g, '')), x => x.charCodeAt(0)).buffer);
+  }
+  if (bgBuf) { const bg = bgBuf.getChannelData(0); for (let i = 0; i < totalLen; i++) outData[i] = Math.max(-1, Math.min(1, outData[i] + bg[i % bg.length] * vol)); }
+  const len = outBuf.length * 2 + 44, ab = new ArrayBuffer(len), v = new DataView(ab);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, len - 8, true); ws(8, 'WAVE'); ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, outBuf.length * 2, true);
+  for (let i = 0, p = 44; i < outData.length; i++, p += 2) { const s = Math.max(-1, Math.min(1, outData[i])); v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ab], { type: 'audio/wav' })); a.download = 'comic_scene_' + Date.now().toString().slice(-5) + '.wav'; a.click();
+  setSt('Файл сцены скачан!');
+}
