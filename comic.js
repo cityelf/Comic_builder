@@ -604,3 +604,52 @@ async function exportMergedAudio() {
     setSt('Готово! Текст вычитан, ударения расставлены, куски нарезаны под Звукограм!');
   };
 })();
+
+(() => {
+  localStorage.setItem('comic_ai_model', 'x-ai/grok-4.6');
+  const aiInp = document.getElementById('aiModel');
+  if (aiInp) aiInp.value = 'x-ai/grok-4.6';
+
+  window.exportProjectPassport = async () => {
+    setSt('Выгрузка полного дампа...');
+    const getF = async (f) => {
+      const r = await (await fetch(CODE_API + f + '?t=' + Date.now(), { headers: ghHeaders() })).json();
+      return r.content ? b64Dec(r.content) : '';
+    };
+    const dump = '=== FULL DUMP ===\nHTML:\n' + await getF('index.html') + '\n\nJS:\n' + await getF('comic.js');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([dump], { type: 'text/plain;charset=utf-8' }));
+    a.download = 'comic_full_' + Date.now() + '.txt';
+    a.click();
+    setSt('Полный дамп скачан (' + dump.length + ' симв.)!');
+  };
+
+  const ed = document.getElementById('cEditor');
+  if (ed && !document.getElementById('btnAiPrepTts')) {
+    ed.insertAdjacentHTML('afterend', '<button type="button" id="btnAiPrepTts" onclick="aiPrepareTextForZvukogram()" style="background:#2e7d32;color:#fff;margin-bottom:8px;">✨ Вычитать и разметить (Grok 4.6)</button>');
+  }
+
+  window.aiPrepareTextForZvukogram = async () => {
+    const k = localStorage.getItem('ai_token') || '', ta = document.getElementById('cEditor');
+    if (!k || !ta?.value.trim()) return alert('Проверьте ключ VseGPT и текст');
+    let raw = ta.value;
+    const cut = raw.search(/(?:^|\n)\s*(?:От автора:|Пролог|Глава\s+первая|Глава\s+1)\b/i);
+    if (cut > 0 && cut < 5000 && /TOC|PAGEREF/i.test(raw.slice(0, cut))) raw = raw.slice(cut).trim();
+    const roles = Object.keys(window.cdb.voices || {}).join(', '), out = [];
+    for (let p = 0; p < raw.length;) {
+      let e = Math.min(p + 4500, raw.length);
+      if (e < raw.length) { const nl = raw.lastIndexOf('\n', e); if (nl > p + 1500) e = nl; }
+      setSt('Grok 4.6 обрабатывает кусок с позиции ' + p + '...');
+      const prompt = 'Редактор аудиокниги для Звукограм. Сохрани 100% текста, исправь опечатки, поставь ударения `+` перед ударной гласной в именах и сложных словах, разбей построчно строго в формате `[РОЛЬ]: текст` используя ТОЛЬКО роли: ' + roles + '. Верни ТОЛЬКО строки `[РОЛЬ]: текст`.\n\n' + raw.slice(p, e);
+      const r = await fetch(VSE_BASE + 'chat/completions', { method: 'POST', headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'x-ai/grok-4.6', messages: [{ role: 'user', content: prompt }], temperature: 0.15 }) });
+      const d = await r.json();
+      if (!d.choices?.[0]?.message?.content) return setSt('Ошибка API: ' + (d.error?.message || ''), true);
+      out.push(d.choices[0].message.content.trim());
+      p = e;
+    }
+    ta.value = out.join('\n');
+    if (typeof parseEditorToChunks === 'function') parseEditorToChunks();
+    checkVseBalance();
+    setSt('Готово! Текст размечен для Звукограма.');
+  };
+})();
