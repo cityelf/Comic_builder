@@ -18,3 +18,15 @@ async function appendComicCode() {
   const up = await (await fetch(CODE_API + 'comic.js', { method: 'PUT', headers: ghHeaders(), body: JSON.stringify({ message: 'patch', content: b64Enc(upd), sha: r.sha }) })).json();
   if (up.content) { document.getElementById('codePatchBox').value = ''; new Function(patch)(); setSt('Готово и применено!'); }
 }
+
+
+window.saveComicDB = async () => {
+  setSt('Сохранение базы...');
+  const chk = await fetch(DATA_API + 'comic_db.json?t=' + Date.now(), { headers: ghHeaders() });
+  if (chk.ok) window.cdbSha = (await chk.json()).sha;
+  const body = { message: 'db', content: b64Enc(JSON.stringify(window.cdb, null, 2)) };
+  if (window.cdbSha) body.sha = window.cdbSha;
+  const r = await (await fetch(DATA_API + 'comic_db.json', { method: 'PUT', headers: ghHeaders(), body: JSON.stringify(body) })).json();
+  if (r.content) { window.cdbSha = r.content.sha; renderAllUI(); setSt('База подключена!'); }
+};
+initComicApp();
