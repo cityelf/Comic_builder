@@ -655,3 +655,55 @@ async function exportMergedAudio() {
 })();
 
 window.exportProjectPassport = async () => { const r = await (await fetch(CODE_API + 'comic.js?t=' + Date.now(), { headers: ghHeaders() })).json(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b64Dec(r.content)], { type: 'text/plain;charset=utf-8' })); a.download = 'comic_full.txt'; a.click(); setSt('Весь comic.js скачан!'); };
+
+window.exportProjectPassport = async (asFile) => {
+  setSt('Выгрузка полного кода и структуры...');
+  let htmlCode = '', jsCode = '';
+  try {
+    const rHtml = await (await fetch(CODE_API + 'index.html?t=' + Date.now(), { headers: ghHeaders() })).json();
+    if (rHtml.content) htmlCode = b64Dec(rHtml.content);
+    const rJs = await (await fetch(CODE_API + 'comic.js?t=' + Date.now(), { headers: ghHeaders() })).json();
+    if (rJs.content) jsCode = b64Dec(rJs.content);
+  } catch (e) { setSt('Ошибка чтения кода: ' + e.message, true); }
+
+  const roles = Object.entries(window.cdb.voices || {}).map(([r, v]) => '- ' + r + ': preset=' + v.preset + (v.speed ? ', speed=' + v.speed : '') + (v.note ? ' (' + v.note + ')' : '') + (v.sample ? ' [sample: ' + v.sample + ']' : '')).join('\n');
+  const texts = (window.cdb.texts || []).map(t => '- ' + t.title + ' (' + t.file + ')').join('\n') || '- нет';
+  const music = (window.cdb.music || []).map(m => '- ' + m.title + ' (' + m.file + ')').join('\n') || '- нет';
+
+  const fullDump = [
+    '=== ПОЛНЫЙ ДАМП ПРОЕКТА COMIC BUILDER AI ===',
+    'Дата: ' + new Date().toLocaleString('ru-RU'),
+    'Сайт: https://github.io',
+    'Репозиторий кода: https://github.com',
+    'Сейф данных (Private): https://github.com',
+    'Модель ИИ: ' + (localStorage.getItem('comic_ai_model') || 'x-ai/grok-3-beta'),
+    'Модель TTS VseGPT: ' + (localStorage.getItem('comic_tts_model') || 'tts-1-hd'),
+    'Звукограм Email: ' + (localStorage.getItem('zv_email') || 'не задан'),
+    '',
+    '=== ТАБЛИЦА ГОЛОСОВ (cdb.voices) ===',
+    roles,
+    '',
+    '=== ТЕКСТЫ В СЕЙФЕ (cdb.texts) ===',
+    texts,
+    '',
+    '=== МУЗЫКА В СЕЙФЕ (cdb.music) ===',
+    music,
+    '',
+    '=== ПОЛНЫЙ КОД index.html ===',
+    htmlCode,
+    '',
+    '=== ПОЛНЫЙ КОД comic.js ===',
+    jsCode
+  ].join('\n');
+
+  if (asFile) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([fullDump], { type: 'text/plain;charset=utf-8' }));
+    a.download = 'comic_builder_FULL_DUMP_' + new Date().toISOString().slice(0, 10) + '.txt';
+    a.click();
+    setSt('Полный дамп проекта (.txt) скачан!');
+  } else {
+    await navigator.clipboard.writeText(fullDump);
+    setSt('Полный код и структура (' + fullDump.length + ' симв.) в буфере!');
+  }
+};
