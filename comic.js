@@ -707,3 +707,99 @@ window.exportProjectPassport = async (asFile) => {
     setSt('Полный код и структура (' + fullDump.length + ' симв.) в буфере!');
   }
 };
+
+window.saveVoiceRole = async () => {
+  const role = document.getElementById('vRoleName').value.trim().toUpperCase();
+  const preset = document.getElementById('vVoicePreset').value;
+  const note = document.getElementById('vRoleNote').value.trim();
+  const file = document.getElementById('vSampleFile').files[0];
+  if (!role) return alert('Впишите название роли в верхнее поле (например: НИКОЛАЙ)');
+
+  let samplePath = window.cdb.voices[role]?.sample || '';
+  if (file) {
+    setSt('Сжатие и загрузка образца в сейф...');
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    const src = buf.getChannelData(0), srcSr = buf.sampleRate, targetSr = 16000;
+    const maxSamples = Math.min(src.length, Math.floor(srcSr * 52));
+    const outLen = Math.floor(maxSamples * targetSr / srcSr);
+    const len = outLen * 2 + 44, ab = new ArrayBuffer(len), v = new DataView(ab);
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, len - 8, true); ws(8, 'WAVE'); ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, targetSr, true); v.setUint32(28, targetSr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, outLen * 2, true);
+    const ratio = srcSr / targetSr;
+    for (let i = 0, p = 44; i < outLen; i++, p += 2) {
+      const idx = Math.min(maxSamples - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, src[idx]));
+      v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+    const wavBlob = new Blob([ab], { type: 'audio/wav' });
+    const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.readAsDataURL(wavBlob); });
+    samplePath = 'voices/sample_' + Date.now() + '.wav';
+    const up = await (await fetch(DATA_API + samplePath, { method: 'PUT', headers: ghHeaders(), body: JSON.stringify({ message: 'sample', content: b64 }) })).json();
+    if (!up.content) return setSt('Ошибка загрузки файла в GitHub', true);
+  }
+  window.cdb.voices[role] = { preset, note, sample: samplePath };
+  document.getElementById('vRoleName').value = '';
+  document.getElementById('vRoleNote').value = '';
+  document.getElementById('vSampleFile').value = '';
+  await saveComicDB();
+};
+
+window.delVoiceRole = async (r) => {
+  delete window.cdb.voices[r];
+  await saveComicDB();
+};
+
+window.playVaultSample = async (p) => {
+  setSt('Загрузка образца из сейфа...');
+  const r = await (await fetch(DATA_API + p, { headers: ghHeaders() })).json();
+  if (r.content) {
+    const mime = p.endsWith('.wav') ? 'audio/wav' : 'audio/mp3';
+    new Audio('data:' + mime + ';base64,' + r.content.replace(/\n/g, '')).play();
+    setSt('Воспроизведение образца');
+  }
+};
+
+window.importTextFile = async (inp) => {
+  const f = inp.files[0]; if (!f) return;
+  try {
+    let txt = '';
+    if (f.name.endsWith('.docx')) {
+      const buf = await f.arrayBuffer(), b = new Uint8Array(buf), v = new DataView(buf);
+      for (let p = 0; p < b.length - 30;) {
+        if (v.getUint32(p, true) === 0x04034b50) {
+          const comp = v.getUint16(p + 8, true), cs = v.getUint32(p + 18, true), nl = v.getUint16(p + 26, true), el = v.getUint16(p + 28, true);
+          const name = new TextDecoder().decode(b.slice(p + 30, p + 30 + nl)), st = p + 30 + nl + el;
+          if (name === 'word/document.xml') {
+            let raw = b.slice(st, st + cs);
+            if (comp === 8) { const ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(); w.write(raw); w.close(); raw = new Uint8Array(await new Response(ds.readable).arrayBuffer()); }
+            const doc = new DOMParser().parseFromString(new TextDecoder().decode(raw), 'text/xml');
+            txt = Array.from(doc.getElementsByTagName('w:p')).map(x => Array.from(x.getElementsByTagName('w:t')).map(t => t.textContent).join('')).join('\n');
+            break;
+          }
+          p = st + cs;
+        } else p++;
+      }
+    } else txt = await f.text();
+    document.getElementById('cEditor').value = txt;
+    if (!document.getElementById('cTextTitle').value) document.getElementById('cTextTitle').value = f.name.replace(/\.(txt|docx)$/i, '');
+    inp.value = ''; setSt('Файл загружен!');
+  } catch (e) { setSt('Ошибка файла: ' + e.message, true); }
+};
+
+window.pasteToText = async () => { try { document.getElementById('cEditor').value = await navigator.clipboard.readText(); setSt('Вставлено!'); } catch (e) { setSt('Вставьте вручную', true); } };
+window.copyFromText = () => { navigator.clipboard.writeText(document.getElementById('cEditor').value); setSt('Скопировано!'); };
+window.downloadTextFile = () => { const t = document.getElementById('cEditor').value; if (!t) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain;charset=utf-8' })); a.download = (document.getElementById('cTextTitle').value.trim() || 'text') + '.txt'; a.click(); };
+window.saveTextToVault = async () => {
+  const title = document.getElementById('cTextTitle').value.trim() || 'Глава ' + (window.cdb.texts.length + 1), txt = document.getElementById('cEditor').value; if (!txt.trim()) return;
+  setSt('Сохранение текста...'); const fName = 'texts/txt_' + Date.now() + '.txt';
+  const r = await (await fetch(DATA_API + fName, { method: 'PUT', headers: ghHeaders(), body: JSON.stringify({ message: 'txt', content: b64Enc(txt) }) })).json();
+  if (r.content) { window.cdb.texts.push({ title, file: fName }); await saveComicDB(); }
+};
+window.loadSavedText = async () => {
+  const idx = document.getElementById('cTextSel').value; if (idx === '' || !window.cdb.texts[idx]) return;
+  const item = window.cdb.texts[idx]; setSt('Загрузка...');
+  const r = await (await fetch(DATA_API + item.file + '?t=' + Date.now(), { headers: ghHeaders() })).json();
+  if (r.content) { document.getElementById('cEditor').value = b64Dec(r.content); document.getElementById('cTextTitle').value = item.title; setSt('Загружено!'); }
+};
