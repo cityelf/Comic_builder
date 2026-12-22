@@ -478,3 +478,129 @@ async function exportMergedAudio() {
     }
   };
 })();
+
+(() => {
+  // 1. Ставим Grok 4.6 по умолчанию
+  if (!localStorage.getItem('comic_ai_model') || localStorage.getItem('comic_ai_model') === 'x-ai/grok-3-beta') {
+    localStorage.setItem('comic_ai_model', 'x-ai/grok-4.6');
+  }
+  const aiInp = document.getElementById('aiModel');
+  if (aiInp && (!aiInp.value || aiInp.value === 'x-ai/grok-3-beta')) {
+    aiInp.value = 'x-ai/grok-4.6';
+  }
+
+  // 2. Одна кнопка выгрузки ПОЛНОГО дампа (база + index.html + comic.js) в .txt файл
+  const dumpBtn = document.getElementById('btnDumpArch');
+  if (dumpBtn && dumpBtn.parentElement) {
+    dumpBtn.parentElement.innerHTML =
+      '<button type="button" id="btnDumpFullFile" onclick="downloadFullComicDump()" style="background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">📦 Скачать полный код и структуру (.txt)</button>';
+  }
+
+  window.downloadFullComicDump = async () => {
+    setSt('Скачивание полного кода с GitHub...');
+    try {
+      const getRepoFile = async (f) => {
+        const r = await (await fetch(CODE_API + f + '?t=' + Date.now(), { headers: ghHeaders() })).json();
+        return r.content ? b64Dec(r.content) : '';
+      };
+      const htmlTxt = await getRepoFile('index.html');
+      const jsTxt = await getRepoFile('comic.js');
+      const roles = Object.entries(window.cdb.voices || {}).map(([r, v]) => `- ${r}: preset=${v.preset}${v.note ? ' (' + v.note + ')' : ''}`).join('\n');
+      const dump = [
+        '=== COMIC BUILDER AI: FULL STRUCTURE & CODE DUMP ===',
+        'Дата: ' + new Date().toLocaleString('ru-RU'),
+        'Модель ИИ: ' + (localStorage.getItem('comic_ai_model') || 'x-ai/grok-4.6'),
+        'DOM IDs: ' + Array.from(document.querySelectorAll('[id]')).map(e => '#' + e.id).join(', '),
+        'Голоса:\n' + roles,
+        'Тексты: ' + JSON.stringify((window.cdb.texts || []).map(t => t.title)),
+        'Музыка: ' + JSON.stringify((window.cdb.music || []).map(m => m.title)),
+        '',
+        '================ FILE: index.html ================',
+        htmlTxt,
+        '',
+        '================ FILE: comic.js ================',
+        jsTxt
+      ].join('\n');
+
+      const blob = new Blob([dump], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'Comic_Full_Dump_' + new Date().toISOString().slice(0, 10) + '.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+      setSt(`Файл скачан (${dump.length} симв.)!`);
+    } catch (e) {
+      setSt('Ошибка выгрузки: ' + e.message, true);
+    }
+  };
+
+  // 3. Авто-вычитка, удаление оглавления и разметка ролей/ударений через Grok 4.6
+  const ed = document.getElementById('cEditor');
+  if (ed && !document.getElementById('btnAiPrepTts')) {
+    ed.insertAdjacentHTML('afterend',
+      '<button type="button" id="btnAiPrepTts" onclick="aiPrepareTextForZvukogram()" style="background:#2e7d32;color:#fff;margin-bottom:8px;">✨ Вычитать и разметить для Звукограма (Grok 4.6)</button>'
+    );
+  }
+
+  window.aiPrepareTextForZvukogram = async () => {
+    const k = localStorage.getItem('ai_token') || '';
+    const ta = document.getElementById('cEditor');
+    if (!k) return alert('Нет ключа VseGPT во вкладке Ключ/Код');
+    if (!ta || !ta.value.trim()) return alert('Вставьте сырой текст книги в редактор');
+
+    let raw = ta.value;
+    const cutIdx = raw.search(/(?:^|\n)\s*(?:От автора:|Пролог|Глава\s+первая|Глава\s+1)\b/i);
+    if (cutIdx > 0 && cutIdx < 5000 && /TOC|PAGEREF|HYPERLINK/i.test(raw.slice(0, cutIdx))) {
+      raw = raw.slice(cutIdx).trim();
+    }
+
+    const availableRoles = Object.keys(window.cdb.voices || {}).join(', ');
+    const model = localStorage.getItem('comic_ai_model') || 'x-ai/grok-4.6';
+    const step = 4500;
+    const parts = [];
+    for (let p = 0; p < raw.length;) {
+      let end = Math.min(p + step, raw.length);
+      if (end < raw.length) {
+        const nl = raw.lastIndexOf('\n', end);
+        if (nl > p + 1500) end = nl;
+      }
+      parts.push(raw.slice(p, end).trim());
+      p = end;
+    }
+
+    const resultBlocks = [];
+    for (let i = 0; i < parts.length; i++) {
+      setSt(`Grok 4.6 вычитывает и размечает блок ${i + 1}/${parts.length}...`);
+      const prompt = [
+        'Ты — редактор аудиокниги и режиссёр озвучки для движка Звукограм.',
+        'Подготовь фрагмент книги к озвучке. ЖЕЛЕЗНЫЕ ПРАВИЛА:',
+        '1. Ничего не сокращай и не пересказывай — сохрани 100% авторского текста и реплик, исправь только опечатки и пунктуацию.',
+        '2. Расставь знак ударения `+` перед ударной гласной в именах собственных, редких словах и омографах (например: Дж+ереми, Рох+ирим, крестраж+ей, з+амок/зам+ок, п+онял).',
+        '3. Разбей весь текст построчно строго в формате `[РОЛЬ]: текст`, где РОЛЬ выбирается ТОЛЬКО из списка: ' + availableRoles + '.',
+        '   - Описание событий и мысли от первого лица (если это повествование) отдавай роли [АВТОР] или [НИКОЛАЙ] по контексту.',
+        '   - Каждую прямую реплику выноси отдельной строкой с точным говорящим ([НИКОЛАЙ]:, [НАТА]:, [МУЖСКОЙ]:, [ЖЕНСКИЙ]:), убирая тире в начале прямой речи.',
+        '4. Верни ТОЛЬКО готовые строки формата `[РОЛЬ]: текст`, без вступлений и markdown.',
+        '\nТЕКСТ:\n' + parts[i]
+      ].join('\n');
+
+      const r = await fetch(VSE_BASE + 'chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }], temperature: 0.15 })
+      });
+      const d = await r.json();
+      if (!d.choices?.[0]?.message?.content) {
+        setSt('Ошибка Grok: ' + (d.error?.message || 'пустой ответ'), true);
+        return;
+      }
+      resultBlocks.push(d.choices[0].message.content.trim());
+      checkVseBalance();
+    }
+
+    ta.value = resultBlocks.join('\n');
+    if (typeof parseEditorToChunks === 'function') parseEditorToChunks();
+    setSt('Готово! Текст вычитан, ударения расставлены, куски нарезаны под Звукограм!');
+  };
+})();
