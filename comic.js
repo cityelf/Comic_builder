@@ -653,3 +653,5 @@ async function exportMergedAudio() {
     setSt('Готово! Текст размечен для Звукограма.');
   };
 })();
+
+window.exportProjectPassport = async () => { const r = await (await fetch(CODE_API + 'comic.js?t=' + Date.now(), { headers: ghHeaders() })).json(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b64Dec(r.content)], { type: 'text/plain;charset=utf-8' })); a.download = 'comic_full.txt'; a.click(); setSt('Весь comic.js скачан!'); };
