@@ -429,3 +429,52 @@ async function exportMergedAudio() {
     return new Blob([ab], { type: 'audio/wav' });
   }
 })();
+
+(() => {
+  const prevCopy = window.copyFullCodeToBuf;
+  window.copyFullCodeToBuf = async (...args) => {
+    setSt('Сборка полного паспорта и кода...', false);
+    try {
+      const fetchRepoTxt = async (fname) => {
+        const base = window.CODE_BASE || window.REPO_BASE || (typeof ghHeaders === 'function' ? '' : '');
+        const url = (window.COMIC_CODE_BASE || window.CODE_BASE || 'https://github.com') + fname + '?t=' + Date.now();
+        const r = await fetch(url, { headers: typeof ghHeaders === 'function' ? ghHeaders() : {} });
+        if (!r.ok) return '';
+        const d = await r.json();
+        return d.content ? decodeURIComponent(escape(atob(d.content.replace(/\n/g, '')))) : '';
+      };
+
+      const htmlCode = await fetchRepoTxt('index.html');
+      const jsCode = await fetchRepoTxt('comic.js');
+
+      if (!htmlCode && !jsCode && prevCopy) {
+        return await prevCopy(...args);
+      }
+
+      const dbObj = window.cdb || window.db || {};
+      const lines = [
+        '=== ПОЛНЫЙ ДАМП COMIC BUILDER AI ===',
+        'Дата: ' + new Date().toLocaleString('ru-RU'),
+        'URL: ' + location.href,
+        'Модель ИИ: ' + (localStorage.ai_model || 'x-ai/grok-3-beta'),
+        'Голоса: ' + JSON.stringify(dbObj.voices || []),
+        'Тексты: ' + JSON.stringify((dbObj.texts || []).map(t => t.title || t.file || t)),
+        'Музыка: ' + JSON.stringify((dbObj.music || []).map(m => m.title || m.file || m)),
+        'DOM IDs: ' + Array.from(document.querySelectorAll('[id]')).map(e => '#' + e.id).join(', '),
+        '',
+        '================ FILE: index.html ================',
+        htmlCode,
+        '',
+        '================ FILE: comic.js ================',
+        jsCode
+      ];
+
+      const fullDump = lines.join('\n');
+      await navigator.clipboard.writeText(fullDump);
+      setSt(`Полный дамп (${fullDump.length} симв.) скопирован в буфер!`, false);
+    } catch (e) {
+      if (prevCopy) return await prevCopy(...args);
+      setSt('Ошибка сборки дампа: ' + e.message, true);
+    }
+  };
+})();
