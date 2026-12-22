@@ -13,9 +13,11 @@
   .panel.active { display: block; }
   input, textarea, select { width: 100%; box-sizing: border-box; background: #1e1e1e; color: #fff; border: 1px solid #333; padding: 9px; margin-bottom: 8px; border-radius: 6px; font-size: 14px; }
   button { width: 100%; padding: 11px; background: #F4C2C2; color: #2A1A1F; border: 1px solid #E0A8A8; border-radius: 6px; font-size: 14px; font-weight: bold; cursor: pointer; margin-bottom: 8px; }
+  .btn-blue { background: #90caf9 !important; color: #0d1b2a !important; border-color: #64b5f6 !important; }
+  .btn-green { background: #2e7d32 !important; color: #fff !important; border-color: #1b5e20 !important; }
   .btn-danger { background: #c62828 !important; color: #fff !important; border-color: #8e0000 !important; }
   .card { background: #1c1c1c; border: 1px solid #333; padding: 10px; border-radius: 8px; margin-bottom: 10px; }
-  .status { font-size: 12px; color: #4caf50; margin-bottom: 8px; text-align: center; }
+  .status { font-size: 12px; color: #4caf50; margin-bottom: 8px; text-align: center; font-weight: bold; }
   .bal { font-size: 12px; color: #90caf9; text-align: center; margin-bottom: 4px; }
   .lbl { font-size: 12px; color: #aaa; margin-bottom: 4px; display: block; }
   .row { display: flex; gap: 6px; align-items: center; }
@@ -28,53 +30,59 @@
   <div class="tab" onclick="showTab('snd', this)">Озвучка</div>
   <div class="tab" onclick="showTab('cfg', this)">Ключ/Код</div>
 </div>
-<div id="balBar" class="bal">Баланс VseGPT: проверка...</div>
+<div id="balBar" class="bal">Проверка балансов...</div>
 <div id="status" class="status">Загрузка...</div>
 
 <div id="txt" class="panel active">
   <div class="card">
-    <span class="lbl">1. Файл (.txt / .docx) или сохранённый текст из сейфа:</span>
+    <span class="lbl">1. Подтянуть книгу/сценарий из Story_data или загрузить файл:</span>
+    <select id="storyImportSel" onchange="importFromStoryData()"></select>
     <select id="cTextSel" onchange="loadSavedText()"></select>
     <input id="cTextTitle" placeholder="Название главы / сцены">
     <input type="file" id="cTextFile" accept=".txt,.docx" onchange="importTextFile(this)">
     <div class="row">
       <button type="button" onclick="pasteToText()">📋 Из буфера</button>
       <button type="button" onclick="copyFromText()">📄 В буфер</button>
-      <button type="button" onclick="downloadTextFile()">💾 Скачать .txt</button>
+      <button type="button" onclick="downloadTextFile()">💾 .txt</button>
     </div>
-    <textarea id="cEditor" rows="10" placeholder="Текст с ролями [АВТОР], [НИКОЛАЙ] и ударениями (+)..."></textarea>
-    <button type="button" onclick="aiFormatAndAccent()">✨ Очистить, разбить по ролям и поставить ударения (+)</button>
+    <textarea id="cEditor" rows="10" placeholder="Текст для озвучки..."></textarea>
+    <button type="button" class="btn-green" onclick="aiPrepareTextForZvukogram()">✨ Разметить роли и ударения (+) через Grok</button>
     <button type="button" onclick="saveTextToVault()">☁️ Сохранить текст в сейф Comic_data</button>
   </div>
 </div>
 
 <div id="vox" class="panel">
+  <div class="card" style="border-color:#1976d2;">
+    <span class="lbl">🎙️ Проверка микрофона и авто-подготовка WAV (до 52 сек):</span>
+    <div class="row">
+      <button type="button" id="btnRecStart" class="btn-blue" onclick="startMicCheck()">🔴 Записать 15–45 сек</button>
+      <button type="button" id="btnRecStop" class="btn-danger" onclick="stopMicCheck()" style="display:none;">⏹️ Стоп</button>
+    </div>
+    <input type="file" id="chkSampleFile" accept="audio/*" onchange="analyzeAudioFile(this.files[0])">
+    <div id="micReport" style="font-size:12px;margin-top:6px;"></div>
+  </div>
+
   <div class="card">
-    <span class="lbl">Добавить роль в таблицу голосов:</span>
-    <input id="vRoleName" placeholder="Роль (АВТОР, НИКОЛАЙ, НАТА, МУЖ_1...)">
-    <select id="vVoicePreset">
-      <option value="onyx">Onyx (Глубокий баритон — Автор)</option>
-      <option value="echo">Echo (Мужской живой — Николай)</option>
-      <option value="ash">Ash (Характерный мужской — Алексей)</option>
-      <option value="nova">Nova (Звонкий женский — Наташа)</option>
-      <option value="shimmer">Shimmer (Мягкий женский)</option>
-      <option value="coral">Coral (Дерзкий/игривый — Юля)</option>
-      <option value="sage">Sage (Спокойный женский — Кристина)</option>
-      <option value="fable">Fable (Хриплый / мистический — Джерри)</option>
-    </select>
-    <input id="vRoleNote" placeholder="Возраст / характер / подача">
-    <span class="lbl">Образец голоса (необязательно, сохранится в сейф):</span>
+    <span class="lbl">Роли и голоса Звукограма (клоны подтягиваются автоматически):</span>
+    <input id="vRoleName" placeholder="Роль (АВТОР, НИКОЛАЙ, НАТА, МУЖСКОЙ...)">
+    <select id="vVoicePreset"></select>
+    <div class="row">
+      <input id="vZvTestTxt" value="Привет, проверим, как звучит этот голос." style="margin:0;flex:2;">
+      <button type="button" class="btn-blue" onclick="testSelectedZvVoice()" style="margin:0;flex:1;">🔊 Тест</button>
+    </div>
+    <input id="vRoleNote" placeholder="Заметка (характер / описание)">
+    <span class="lbl">Эталонный файл в сейф (необязательно):</span>
     <input type="file" id="vSampleFile" accept="audio/*">
-    <button type="button" onclick="saveVoiceRole()">💾 Сохранить в таблицу голосов</button>
+    <button type="button" class="btn-green" onclick="saveVoiceRole()">💾 Сохранить роль в базу</button>
   </div>
   <div id="vTableBox"></div>
 </div>
 
 <div id="snd" class="panel">
   <div class="card">
-    <span class="lbl">1. Подготовка реплик из вкладки «Текст»:</span>
+    <span class="lbl">1. Нарезка реплик из вкладки «Текст»:</span>
     <button type="button" onclick="parseEditorToChunks()">🔄 Загрузить реплики из текста</button>
-    <span class="lbl">2. Фоновая музыка (файл из сейфа или синтез по описанию):</span>
+    <span class="lbl">2. Фоновая музыка:</span>
     <select id="mTrackSel"></select>
     <input type="file" id="mUploadFile" accept="audio/*" onchange="uploadBgMusic(this)">
     <div class="row">
@@ -85,32 +93,35 @@
     <input id="mVol" type="number" min="0" max="100" value="15">
   </div>
   <div class="card">
-    <button type="button" onclick="synthAllChunks()">🎙️ Озвучить все куски через VseGPT</button>
-    <button type="button" onclick="exportMergedAudio()">🎬 Склеить и скачать всю сцену (+ фон)</button>
+    <button type="button" class="btn-green" onclick="synthAllChunks()">🎙️ Озвучить все куски (Звукограм)</button>
+    <button type="button" onclick="exportMergedAudio()">🎬 Склеить и скачать сцену (.wav)</button>
     <div id="sChunksList"></div>
   </div>
 </div>
 
 <div id="cfg" class="panel">
   <div class="card">
-    <span class="lbl">Токен GitHub (github_pat_...):</span>
+    <span class="lbl">Токен GitHub:</span>
     <input id="ghToken" type="password">
-    <span class="lbl">API-ключ VseGPT (sk-or-vv-...):</span>
+    <span class="lbl">API-ключ VseGPT:</span>
     <input id="aiToken" type="password">
-    <span class="lbl">Модель ИИ для текста и ударений:</span>
-    <input id="aiModel" value="x-ai/grok-3-beta">
-    <span class="lbl">TTS-модель VseGPT:</span>
-    <input id="ttsModel" value="tts-1-hd">
-    <button type="button" onclick="saveComicCfg()">💾 Сохранить настройки</button>
+    <span class="lbl">Модель ИИ (VseGPT):</span>
+    <select id="aiModel"></select>
+    <span class="lbl">Email Звукограм:</span>
+    <input id="zvEmail" placeholder="твой@gmail.com">
+    <span class="lbl">API-токен Звукограм:</span>
+    <input id="zvToken" type="password">
+    <button type="button" class="btn-green" onclick="saveAllCfg()">💾 Сохранить все ключи</button>
   </div>
   <div class="card">
-    <span class="lbl">Обновление кода (из буфера в буфер):</span>
+    <span class="lbl">Обновление кода и полный дамп:</span>
     <div class="row">
-      <button type="button" onclick="pasteCodeFromBuf()">📋 Вставить из буфера</button>
-      <button type="button" onclick="copyFullCodeToBuf()">📦 Весь comic.js в буфер</button>
+      <button type="button" onclick="pasteCodeFromBuf()">📋 Вставить код</button>
+      <button type="button" class="btn-blue" onclick="downloadFullComicDump()">📦 Дамп .txt</button>
     </div>
-    <textarea id="codePatchBox" rows="6" placeholder="Сюда вставляется новый JS-патч..."></textarea>
-    <button type="button" onclick="appendComicCode()">➕ Дописать в конец comic.js</button>
+    <textarea id="codePatchBox" rows="5" placeholder="Вставьте патч или полный код comic.js..."></textarea>
+    <button type="button" onclick="appendComicCode()">➕ Дописать патч в comic.js</button>
+    <button type="button" class="btn-green" onclick="replaceComicCodeFull()">🔄 Перезаписать comic.js целиком</button>
   </div>
 </div>
 
@@ -121,7 +132,11 @@ function showTab(id, el) {
   document.getElementById(id).classList.add('active');
   if (el) el.classList.add('active');
 }
+(function() {
+  const s = document.createElement('script');
+  s.src = 'comic.js?v=' + Date.now();
+  document.body.appendChild(s);
+})();
 </script>
-<script src="comic.js"></script>
 </body>
 </html>
