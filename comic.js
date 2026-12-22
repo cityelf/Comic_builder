@@ -213,3 +213,96 @@ async function exportMergedAudio() {
     }
   };
 })();
+
+(() => {
+  const ZV_API = 'https://' + 'zvukogram' + '.com/index.php?r=api/';
+  const cfgCards = document.querySelectorAll('#cfg .card');
+  if (cfgCards[0] && !document.getElementById('zvEmail')) {
+    cfgCards[0].insertAdjacentHTML('beforeend',
+      '<hr style="border-color:#333;margin:10px 0;">' +
+      '<span class="lbl">Email от Звукограм:</span>' +
+      '<input id="zvEmail" placeholder="твой@gmail.com">' +
+      '<span class="lbl">API-токен Звукограм:</span>' +
+      '<input id="zvToken" type="password">' +
+      '<button type="button" onclick="saveZvukogramCfg()" style="background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">💾 Сохранить ключи Звукограм</button>'
+    );
+  }
+
+  document.getElementById('zvEmail').value = localStorage.getItem('zv_email') || '';
+  document.getElementById('zvToken').value = localStorage.getItem('zv_token') || '';
+
+  window.saveZvukogramCfg = () => {
+    localStorage.setItem('zv_email', document.getElementById('zvEmail').value.trim());
+    localStorage.setItem('zv_token', document.getElementById('zvToken').value.trim());
+    checkZvBalance();
+    setSt('Ключи Звукограм сохранены!');
+  };
+
+  window.checkZvBalance = async () => {
+    const email = localStorage.getItem('zv_email') || '';
+    const token = localStorage.getItem('zv_token') || '';
+    const bar = document.getElementById('balBar');
+    if (!email || !token || !bar) return;
+    try {
+      const fd = new FormData();
+      fd.append('email', email);
+      fd.append('token', token);
+      const r = await (await fetch(ZV_API + 'balance', { method: 'POST', body: fd })).json();
+      if (r.balans !== undefined) {
+        const cur = bar.textContent.split('|')[0].trim();
+        bar.textContent = cur + ' | Звукограм: ' + r.balans + ' ток.';
+      }
+    } catch (e) {}
+  };
+
+  const vSel = document.getElementById('vVoicePreset');
+  if (vSel) {
+    vSel.innerHTML = [
+      '<optgroup label="Русские голоса Звукограм (PRO / HD)">',
+      '<option value="Александер">Александр (Глубокий баритон — Автор)</option>',
+      '<option value="Дмитрий">Дмитрий (Живой мужской — Николай)</option>',
+      '<option value="Алиса">Алиса (Звонкий женский — Ната)</option>',
+      '<option value="Максим">Максим (Молодой мужской)</option>',
+      '<option value="Владимир">Владимир (Взрослый солидный)</option>',
+      '<option value="Елена">Елена (Мягкий женский)</option>',
+      '<option value="Татьяна">Татьяна (Взрослый женский)</option>',
+      '<option value="Ольга">Ольга (Эмоциональный женский)</option>',
+      '</optgroup>',
+      '<optgroup label="Свой клон голоса (впиши имя клона в поле ниже)">',
+      '<option value="CUSTOM_CLONE">🧬 Использовать имя клона из поля «Характер/ID»</option>',
+      '</optgroup>'
+    ].join('');
+  }
+
+  window.synthOneChunk = async (i) => {
+    const email = localStorage.getItem('zv_email') || '';
+    const token = localStorage.getItem('zv_token') || '';
+    const c = window.audioChunks[i];
+    if (!email || !token) return alert('Впишите Email и токен Звукограма во вкладке «Ключ/Код»');
+    if (!c) return;
+    const v = window.cdb.voices[c.role] || window.cdb.voices['АВТОР'] || { preset: 'Александер' };
+    const voiceName = v.preset === 'CUSTOM_CLONE' ? (v.note || 'Александер').trim() : v.preset;
+    setSt('Озвучка Звукограм #' + (i + 1) + ' (' + c.role + ' → ' + voiceName + ')...');
+    try {
+      const fd = new FormData();
+      fd.append('email', email);
+      fd.append('token', token);
+      fd.append('voice', voiceName);
+      fd.append('text', c.text);
+      fd.append('format', 'mp3');
+      const r = await (await fetch(ZV_API + 'text', { method: 'POST', body: fd })).json();
+      if (r.status === 1 && r.file) {
+        const audioRes = await fetch(r.file);
+        c.blob = await audioRes.blob();
+        c.url = URL.createObjectURL(c.blob);
+        checkZvBalance();
+        renderChunksList();
+        setSt('Кусок #' + (i + 1) + ' озвучен! (Остаток: ' + r.balans + ')');
+      } else {
+        throw new Error(r.error || 'Ошибка API Звукограм');
+      }
+    } catch (e) { setSt('Ошибка Звукограм: ' + e.message, true); }
+  };
+
+  setTimeout(checkZvBalance, 1000);
+})();
