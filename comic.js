@@ -803,3 +803,63 @@ window.loadSavedText = async () => {
   const r = await (await fetch(DATA_API + item.file + '?t=' + Date.now(), { headers: ghHeaders() })).json();
   if (r.content) { document.getElementById('cEditor').value = b64Dec(r.content); document.getElementById('cTextTitle').value = item.title; setSt('Загружено!'); }
 };
+
+(() => {
+  const vSel = document.getElementById('vVoicePreset');
+  if (vSel && !document.getElementById('btnTestZvVoice')) {
+    vSel.insertAdjacentHTML('afterend',
+      '<div class="row" style="margin-bottom:8px;">' +
+      '<input id="vZvTestTxt" value="Привет, проверим, как звучит этот голос." style="margin:0;flex:2;">' +
+      '<button type="button" id="btnTestZvVoice" style="margin:0;flex:1;background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">🔊 Тест</button>' +
+      '</div>'
+    );
+
+    document.getElementById('btnTestZvVoice').addEventListener('click', async () => {
+      const email = localStorage.getItem('zv_email') || '';
+      const token = localStorage.getItem('zv_token') || '';
+      if (!email || !token) return alert('Сначала сохраните Email и токен Звукограма во вкладке «Ключ/Код»');
+      const preset = vSel.value;
+      const note = document.getElementById('vRoleNote').value.trim();
+      const voiceName = preset === 'CUSTOM_CLONE' ? note : preset;
+      if (!voiceName) return alert('Впишите имя клона в поле ниже!');
+      const text = document.getElementById('vZvTestTxt').value.trim() || 'Проверка голоса.';
+      setSt('Запрос теста к Звукограм (' + voiceName + ')...');
+      try {
+        const fd = new FormData();
+        fd.append('email', email);
+        fd.append('token', token);
+        fd.append('voice', voiceName);
+        fd.append('text', text);
+        fd.append('format', 'mp3');
+        const r = await (await fetch('https://zvukogram.com', { method: 'POST', body: fd })).json();
+        if (r.status === 1 && r.file) {
+          new Audio(r.file).play();
+          checkZvBalance();
+          setSt('Звучит: ' + voiceName + ' (остаток: ' + r.balans + ')');
+        } else {
+          alert('Звукограм ответил: ' + (r.error || JSON.stringify(r)));
+          setSt('Ошибка Звукограм: ' + (r.error || ''), true);
+        }
+      } catch (e) {
+        alert('Ошибка сети: ' + e.message);
+        setSt('Ошибка: ' + e.message, true);
+      }
+    });
+  }
+
+  const btnSave = document.querySelector('#vox button[onclick="saveVoiceRole()"]');
+  if (btnSave) {
+    btnSave.removeAttribute('onclick');
+    btnSave.addEventListener('click', () => window.saveVoiceRole());
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('#vTableBox .btn-danger');
+    if (btn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const role = btn.parentElement.querySelector('b')?.textContent.split(' (')[0].trim();
+      if (role && confirm('Удалить роль ' + role + '?')) window.delVoiceRole(role);
+    }
+  }, true);
+})();
