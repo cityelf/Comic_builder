@@ -142,3 +142,74 @@ async function exportMergedAudio() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ab], { type: 'audio/wav' })); a.download = 'comic_scene_' + Date.now().toString().slice(-5) + '.wav'; a.click();
   setSt('Файл сцены скачан!');
 }
+
+(() => {
+  const cfgCards = document.querySelectorAll('#cfg .card');
+  const target = cfgCards[cfgCards.length - 1];
+  if (!target || document.getElementById('btnDumpArch')) return;
+
+  target.insertAdjacentHTML('beforeend',
+    '<div class="row" style="margin-top:4px;">' +
+    '<button type="button" id="btnDumpArch" onclick="exportProjectPassport(false)" style="background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">🧠 Паспорт в буфер</button>' +
+    '<button type="button" onclick="exportProjectPassport(true)" style="background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">💾 Паспорт .txt</button>' +
+    '</div>'
+  );
+
+  window.exportProjectPassport = async (asFile) => {
+    setSt('Сборка паспорта проекта...');
+    let jsInfo = '';
+    try {
+      const r = await (await fetch(CODE_API + 'comic.js?t=' + Date.now(), { headers: ghHeaders() })).json();
+      if (r.content) {
+        const code = b64Dec(r.content);
+        const fns = (code.match(/(?:async\s+)?function\s+([a-zA-Z0-9_]+)/g) || []).map(s => s.replace(/^(?:async\s+)?function\s+/, ''));
+        jsInfo = 'Размер comic.js: ' + code.length + ' симв. (' + code.split('\n').length + ' строк)\nФункции: ' + fns.join(', ');
+      }
+    } catch (e) {}
+
+    const roles = Object.entries(window.cdb.voices || {}).map(([r, v]) => '- ' + r + ': preset=' + v.preset + (v.note ? ' (' + v.note + ')' : '') + (v.sample ? ' [sample: ' + v.sample + ']' : '')).join('\n');
+    const texts = (window.cdb.texts || []).map(t => '- ' + t.title + ' (' + t.file + ')').join('\n') || '- нет';
+    const music = (window.cdb.music || []).map(m => '- ' + m.title + ' (' + m.file + ')').join('\n') || '- нет';
+
+    const passport = [
+      '=== ПАСПОРТ ПРОЕКТА COMIC BUILDER AI ===',
+      'Дата снимка: ' + new Date().toLocaleString('ru-RU'),
+      'Сайт: https://github.io',
+      'Код: https://github.com (файлы: index.html, comic.js)',
+      'Сейф: https://github.com (приватный; папки: texts/, voices/, music/, файл comic_db.json)',
+      'API: VseGPT (ключ localStorage.ai_token, GitHub токен localStorage.gh_token)',
+      'Модель ИИ: ' + (localStorage.getItem('comic_ai_model') || 'x-ai/grok-3-beta'),
+      'Модель TTS: ' + (localStorage.getItem('comic_tts_model') || 'tts-1-hd'),
+      '',
+      '--- СТРУКТУРА КОДА ---',
+      jsInfo,
+      'Вкладки index.html: txt (Текст), vox (Голоса), snd (Озвучка), cfg (Ключ/Код)',
+      'Патчинг: дописывание JS в конец comic.js через appendComicCode()',
+      '',
+      '--- ТАБЛИЦА ГОЛОСОВ (cdb.voices) ---',
+      roles,
+      '',
+      '--- ТЕКСТЫ В СЕЙФЕ (cdb.texts) ---',
+      texts,
+      '',
+      '--- МУЗЫКА В СЕЙФЕ (cdb.music) ---',
+      music,
+      '',
+      '--- ПРАВИЛА ДЛЯ ИИ ---',
+      '1. Не предлагать лишних инициатив без запроса.',
+      '2. Выдавать код только маленькими патчами в 1 блоке для кнопки appendComicCode().',
+      '3. Общий с основным проектом (Story_builder) только баланс VseGPT; промпты из Story_data брать только по запросу в режиме чтения.'
+    ].join('\n');
+
+    if (asFile) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([passport], { type: 'text/plain;charset=utf-8' }));
+      a.download = 'comic_builder_passport_' + new Date().toISOString().slice(0, 10) + '.txt';
+      a.click();
+      setSt('Файл паспорта скачан!');
+    } else {
+      await navigator.clipboard.writeText(passport);
+      setSt('Паспорт проекта скопирован в буфер!');
+    }
+  };
+})();
