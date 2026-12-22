@@ -1,89 +1,54 @@
-window.saveAllCfg = () => {
-  localStorage.setItem('gh_token', document.getElementById('ghToken').value.trim());
-  localStorage.setItem('ai_token', document.getElementById('aiToken').value.trim());
-  localStorage.setItem('comic_ai_model', document.getElementById('aiModel').value);
-  localStorage.setItem('zv_email', document.getElementById('zvEmail').value.trim());
-  localStorage.setItem('zv_token', document.getElementById('zvToken').value.trim());
-  if (window.initComicApp) window.initComicApp();
-};
+const DATA_API = atob('aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9jaXR5ZWxmL0NvbWljX2RhdGEvY29udGVudHMv');
+const CODE_API = atob('aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9jaXR5ZWxmL0NvbWljX2J1aWxkZXIvY29udGVudHMv');
+const VSE_BASE = atob('aHR0cHM6Ly9hcGkudnNlZ3B0LnJ1L3YxLw==');
+const ZV_BASE = atob('aHR0cHM6Ly96dnVrb2dyYW0uY29tL2luZGV4LnBocD9yPWFwaS8=');
 
-window.testSelectedZvVoice = async () => {
-  const em = localStorage.getItem('zv_email') || '', tk = localStorage.getItem('zv_token') || '';
-  if (!em || !tk) return alert('Впишите Email и токен Звукограма во вкладке «Ключ/Код»');
-  const voice = document.getElementById('vVoicePreset').value;
-  const text = document.getElementById('vZvTestTxt').value.trim() || 'Проверка голоса.';
-  setSt('Тест голоса (' + voice + ')...');
-  const fd = new FormData(); fd.append('email', em); fd.append('token', tk); fd.append('voice', voice); fd.append('text', text); fd.append('format', 'mp3');
-  const r = await (await fetch(ZV_BASE + 'text', { method: 'POST', body: fd })).json();
-  if (r.status === 1 && r.file) { new Audio(r.file).play(); window.checkAllBalances?.(); setSt('Звучит: ' + voice); }
-  else setSt('Ошибка Звукограм: ' + (r.error || ''), true);
-};
+window.cdb = { texts: [], voices: { 'АВТОР': { preset: 'Александр', note: 'Рассказчик' }, 'НИКОЛАЙ': { preset: 'Дмитрий', note: 'ГГ' }, 'НАТА': { preset: 'Алиса', note: 'Женский' }, 'МУЖСКОЙ': { preset: 'Максим', note: 'Мужской' }, 'ЖЕНСКИЙ': { preset: 'Елена', note: 'Женский' } }, music: [] };
+window.cdbSha = ''; window.audioChunks = [];
 
-window.saveVoiceRole = async () => {
-  const role = document.getElementById('vRoleName').value.trim().toUpperCase();
-  if (!role) return alert('Впишите имя роли');
-  window.cdb.voices[role] = { preset: document.getElementById('vVoicePreset').value, note: document.getElementById('vRoleNote').value.trim(), sample: '' };
-  document.getElementById('vRoleName').value = ''; document.getElementById('vRoleNote').value = '';
-  await window.saveComicDB();
-};
-window.delVoiceRole = async (r) => { delete window.cdb.voices[r]; await window.saveComicDB(); };
+function setSt(m, e = false) { const el = document.getElementById('status'); if (el) { el.textContent = m; el.style.color = e ? '#ff5252' : '#4caf50'; } }
+function ghHeaders() { return { 'Authorization': 'Bearer ' + (localStorage.getItem('gh_token') || ''), 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' }; }
+function b64Enc(s) { return btoa(unescape(encodeURIComponent(s))); }
+function b64Dec(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, '')))); }
 
-window.parseEditorToChunks = () => {
-  const lines = document.getElementById('cEditor').value.split('\n').map(l => l.trim()).filter(Boolean);
-  window.audioChunks = lines.map((line, idx) => {
-    const m = line.match(/^\[([^|\]]+)(?:\|([^\]]+))?\]:\s*(.+)$/);
-    return { idx, role: m ? m[1].trim().toUpperCase() : 'АВТОР', text: m ? m[3].trim() : line, blob: null, url: '' };
-  });
-  const box = document.getElementById('sChunksList');
-  if (box) box.innerHTML = window.audioChunks.map((c, i) => `<div class="card" style="padding:7px;margin-top:6px;"><b>#${i + 1} [${c.role}]</b><div>${c.text}</div><button type="button" onclick="synthOneChunk(${i})">🎙️ Озвучить</button>${c.url ? `<audio controls src="${c.url}" style="width:100%;height:32px;"></audio>` : ''}</div>`).join('');
-  setSt('Реплик: ' + window.audioChunks.length);
-};
-
-window.synthOneChunk = async (i) => {
-  const em = localStorage.getItem('zv_email') || '', tk = localStorage.getItem('zv_token') || '', c = window.audioChunks[i];
-  const v = window.cdb.voices[c.role] || window.cdb.voices['АВТОР'] || { preset: 'Александр' };
-  setSt('Озвучка #' + (i + 1) + ' (' + v.preset + ')...');
-  const fd = new FormData(); fd.append('email', em); fd.append('token', tk); fd.append('voice', v.preset); fd.append('text', c.text); fd.append('format', 'mp3');
-  const r = await (await fetch(ZV_BASE + 'text', { method: 'POST', body: fd })).json();
-  if (r.status === 1 && r.file) { c.blob = await (await fetch(r.file)).blob(); c.url = URL.createObjectURL(c.blob); window.parseEditorToChunks(); window.checkAllBalances?.(); setSt('Готово!'); }
-  else setSt('Ошибка: ' + (r.error || ''), true);
-};
-window.synthAllChunks = async () => { if (!window.audioChunks.length) window.parseEditorToChunks(); for (let i = 0; i < window.audioChunks.length; i++) if (!window.audioChunks[i].blob) await window.synthOneChunk(i); };
-window.renderAllUI?.();
-aveComicDB(); }
+async function checkAllBalances() {
+  const bar = document.getElementById('balBar'); if (!bar) return;
+  let p = [];
+  const k = localStorage.getItem('ai_token') || '', em = localStorage.getItem('zv_email') || '', tk = localStorage.getItem('zv_token') || '';
+  if (k) { try { const d = await (await fetch(VSE_BASE + 'balance', { headers: { 'Authorization': 'Bearer ' + k } })).json(); if (d?.data?.credits !== undefined) p.push('VseGPT: ' + Number(d.data.credits).toFixed(2) + ' кр.'); } catch (e) {} }
+  if (em && tk) { try { const fd = new FormData(); fd.append('email', em); fd.append('token', tk); const r = await (await fetch(ZV_BASE + 'balance', { method: 'POST', body: fd })).json(); if (r.balans !== undefined) p.push('Звукограм: ' + r.balans + ' ток.'); } catch (e) {} }
+  bar.textContent = p.length ? p.join(' | ') : 'Введите ключи в Ключ/Код';
 }
 
-function generateAmbientTrack() {
-  const desc = document.getElementById('mSynthPrompt').value.trim().toLowerCase();
-  const ctx = new (window.AudioContext || window.webkitAudioContext)(), sr = ctx.sampleRate, len = sr * 15, buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
-  const dark = /тревог|страх|ночь|бой|мрак|стикс/.test(desc), rain = /дожд|ветер|шум|улиц/.test(desc);
-  for (let i = 0; i < len; i++) {
-    const t = i / sr;
-    const base = dark ? Math.sin(2 * Math.PI * 55 * t) * 0.3 + Math.sin(2 * Math.PI * 82.4 * t) * 0.2 : Math.sin(2 * Math.PI * 130.8 * t) * 0.2 + Math.sin(2 * Math.PI * 196 * t) * 0.15;
-    d[i] = (base + (rain ? (Math.random() * 2 - 1) * 0.12 : 0)) * 0.4;
-  }
-  window.synthBgBuffer = buf; 
-  document.getElementById('mTrackSel').value = 'synth'; 
-  setSt('Фон создан!');
+async function initComicApp() {
+  ['ghToken:gh_token', 'aiToken:ai_token', 'zvEmail:zv_email', 'zvToken:zv_token'].forEach(s => { const [id, k] = s.split(':'); document.getElementById(id).value = localStorage.getItem(k) || ''; });
+  const mSel = document.getElementById('aiModel'); if (mSel) mSel.innerHTML = '<option value="x-ai/grok-3-beta">x-ai/grok-3-beta</option>';
+  const vSel = document.getElementById('vVoicePreset');
+  if (vSel) vSel.innerHTML = ['Александр', 'Дмитрий', 'Алиса', 'Максим', 'Владимир', 'Елена', 'Татьяна', 'Ольга'].map(v => `<option value="${v}">${v}</option>`).join('');
+  checkAllBalances();
+  if (!localStorage.getItem('gh_token')) return setSt('Введите токены в Ключ/Код', true);
+  const res = await fetch(DATA_API + 'comic_db.json?t=' + Date.now(), { headers: ghHeaders() });
+  if (res.ok) { const m = await res.json(); window.cdbSha = m.sha; const p = JSON.parse(b64Dec(m.content)); window.cdb = { texts: p.texts || [], voices: p.voices || window.cdb.voices, music: p.music || [] }; renderAllUI(); setSt('Подключено!'); }
 }
 
-async function exportMergedAudio() {
-  const ready = window.audioChunks.filter(c => c.blob);
-  if (!ready.length) return alert('Сначала озвучьте хотя бы один кусок');
-  setSt('Склейка сцены...');
-  const ctx = new (window.AudioContext || window.webkitAudioContext)(), decoded = [];
-  for (const c of ready) decoded.push(await ctx.decodeAudioData(await c.blob.arrayBuffer()));
-  const totalLen = decoded.reduce((s, b) => s + b.length, 0), sr = decoded[0].sampleRate, outBuf = ctx.createBuffer(1, totalLen, sr), outData = outBuf.getChannelData(0);
-  let off = 0;
-  for (const b of decoded) { outData.set(b.getChannelData(0), off); off += b.length; }
-  const mSel = document.getElementById('mTrackSel').value, vol = Math.max(0, Math.min(100, Number(document.getElementById('mVol').value) || 15)) / 100;
-  let bgBuf = mSel === 'synth' ? window.synthBgBuffer : null;
-  if (!bgBuf && mSel !== '' && window.cdb.music[mSel]) {
-    const m = await (await fetch(DATA_API + window.cdb.music[mSel].file, { headers: ghHeaders() })).json();
-    if (m.content) bgBuf = await ctx.decodeAudioData(Uint8Array.from(atob(m.content.replace(/\n/g, '')), x => x.charCodeAt(0)).buffer);
-  }
-  if (bgBuf) { const bg = bgBuf.getChannelData(0); for (let i = 0; i < totalLen; i++) outData[i] = Math.max(-1, Math.min(1, outData[i] + bg[i % bg.length] * vol)); }
-  const len = outBuf.length * 2 + 44, ab = new ArrayBuffer(len), v = new DataView(ab);
-  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  ws(0, 'RIFF'); v.setUint32(4, len - 8, true); ws(8, 'WAVE'); ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setU
+function saveAllCfg() {
+  localStorage.setItem('gh_token', document.getElementById('ghToken').value.trim()); localStorage.setItem('ai_token', document.getElementById('aiToken').value.trim());
+  localStorage.setItem('zv_email', document.getElementById('zvEmail').value.trim()); localStorage.setItem('zv_token', document.getElementById('zvToken').value.trim());
+  initComicApp();
+}
+
+function renderAllUI() {
+  const vBox = document.getElementById('vTableBox');
+  if (vBox) vBox.innerHTML = Object.entries(window.cdb.voices).map(([r, i]) => `<div class="card" style="padding:8px;"><b>${r} → ${i.preset}</b></div>`).join('');
+}
+
+async function pasteCodeFromBuf() { try { document.getElementById('codePatchBox').value = await navigator.clipboard.readText(); setSt('Вставлено!'); } catch (e) {} }
+async function appendComicCode() {
+  const patch = document.getElementById('codePatchBox').value.trim(); if (!patch) return;
+  try { new Function(patch); } catch (e) { return alert('Ошибка JS: ' + e.message); }
+  setSt('Запись...'); const r = await (await fetch(CODE_API + 'comic.js?t=' + Date.now(), { headers: ghHeaders() })).json();
+  const upd = b64Dec(r.content) + '\n\n' + patch; new Function(upd);
+  const up = await (await fetch(CODE_API + 'comic.js', { method: 'PUT', headers: ghHeaders(), body: JSON.stringify({ message: 'patch', content: b64Enc(upd), sha: r.sha }) })).json();
+  if (up.content) { document.getElementById('codePatchBox').value = ''; new Function(patch)(); setSt('Патч применён!'); }
+}
+initComicApp();
