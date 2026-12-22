@@ -306,3 +306,126 @@ async function exportMergedAudio() {
 
   setTimeout(checkZvBalance, 1000);
 })();
+
+(() => {
+  const voxCards = document.querySelectorAll('#vox .card');
+  if (!voxCards[0] || document.getElementById('micTestBox')) return;
+
+  voxCards[0].insertAdjacentHTML('beforebegin',
+    '<div class="card" id="micTestBox" style="border-color:#1976d2;">' +
+    '<span class="lbl">🎙️ Проверка микрофона и акустики (перед клонированием):</span>' +
+    '<div class="row">' +
+    '<button type="button" id="btnRecStart" onclick="startMicCheck()" style="background:#90caf9;color:#0d1b2a;border-color:#64b5f6;">🔴 Записать 15–45 сек</button>' +
+    '<button type="button" id="btnRecStop" onclick="stopMicCheck()" class="btn-danger" style="display:none;">⏹️ Стоп и анализ</button>' +
+    '</div>' +
+    '<span class="lbl">Или проверь уже готовый файл образца:</span>' +
+    '<input type="file" id="chkSampleFile" accept="audio/*" onchange="analyzeAudioFile(this.files[0])">' +
+    '<div id="micReport" style="font-size:12px;margin-top:6px;"></div>' +
+    '</div>'
+  );
+
+  let mediaRec = null, recChunks = [], recTimer = null, recSec = 0;
+  window._lastCheckedBlob = null;
+
+  window.startMicCheck = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      recChunks = []; recSec = 0;
+      mediaRec = new MediaRecorder(stream);
+      mediaRec.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+      mediaRec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(recChunks, { type: 'audio/webm' });
+        window.analyzeAudioFile(blob);
+      };
+      mediaRec.start();
+      document.getElementById('btnRecStart').style.display = 'none';
+      document.getElementById('btnRecStop').style.display = 'block';
+      recTimer = setInterval(() => {
+        recSec++;
+        document.getElementById('btnRecStop').textContent = '⏹️ Стоп (' + recSec + ' / 60 сек)';
+        if (recSec >= 58) window.stopMicCheck();
+      }, 1000);
+    } catch (e) { alert('Нет доступа к микрофону: ' + e.message); }
+  };
+
+  window.stopMicCheck = () => {
+    clearInterval(recTimer);
+    if (mediaRec && mediaRec.state !== 'inactive') mediaRec.stop();
+    document.getElementById('btnRecStart').style.display = 'block';
+    document.getElementById('btnRecStop').style.display = 'none';
+  };
+
+  window.analyzeAudioFile = async (fileOrBlob) => {
+    if (!fileOrBlob) return;
+    const rep = document.getElementById('micReport');
+    rep.innerHTML = '⏳ Анализ акустики и спектра...';
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const buf = await ctx.decodeAudioData(await fileOrBlob.arrayBuffer());
+      const ch = buf.getChannelData(0), dur = buf.duration;
+
+      let sumSq = 0, peak = 0, clips = 0;
+      const frameSize = Math.floor(buf.sampleRate * 0.05);
+      const frameRms = [];
+
+      for (let i = 0; i < ch.length; i++) {
+        const a = Math.abs(ch[i]);
+        sumSq += a * a;
+        if (a > peak) peak = a;
+        if (a >= 0.98) clips++;
+        if (i % frameSize === 0 && i > 0) {
+          let fSq = 0;
+          for (let j = i - frameSize; j < i; j++) fSq += ch[j] * ch[j];
+          frameRms.push(Math.sqrt(fSq / frameSize));
+        }
+      }
+
+      frameRms.sort((a, b) => a - b);
+      const noiseFloor = frameRms[Math.floor(frameRms.length * 0.15)] || 0.0001;
+      const speechLevel = frameRms[Math.floor(frameRms.length * 0.85)] || 0.001;
+      const snr = 20 * Math.log10(speechLevel / noiseFloor);
+      const rmsDb = 20 * Math.log10(Math.sqrt(sumSq / ch.length) || 0.0001);
+
+      const issues = [];
+      if (dur < 15) issues.push('⚠️ Коротко (' + dur.toFixed(1) + ' сек) — лучше 30–55 сек с разными эмоциями.');
+      if (dur > 60) issues.push('❌ Длиннее 60 сек (' + dur.toFixed(1) + ' сек) — Звукограм обрежет.');
+      if (snr < 22) issues.push('❌ Сильный фоновый шум / эхо (SNR ' + snr.toFixed(0) + ' дБ, нужно >25 дБ) — выключи вентиляторы, отойди от стен.');
+      else if (snr < 28) issues.push('⚠️ Заметен лёгкий фон комнаты (SNR ' + snr.toFixed(0) + ' дБ) — терпимо, но лучше тише.');
+      if (clips > 15) issues.push('❌ Перегруз микрофона (хрипит на пиках) — отодвинь микрофон на 15–20 см или убавь усиление.');
+      if (rmsDb < -32) issues.push('⚠️ Слишком тихо (' + rmsDb.toFixed(0) + ' дБ) — говори ближе или прибавь громкость.');
+
+      const wavBlob = audioBufferToWavLocal(buf);
+      window._lastCheckedBlob = wavBlob;
+      const url = URL.createObjectURL(wavBlob);
+
+      rep.innerHTML =
+        '<div style="background:#121212;padding:8px;border-radius:6px;border:1px solid ' + (issues.length ? '#ff9800' : '#4caf50') + ';">' +
+        '<b>' + (issues.length ? 'Результат проверки (есть замечания):' : '✅ Отличная запись! Подходит для клонирования.') + '</b><br>' +
+        'Длительность: <b>' + dur.toFixed(1) + ' сек</b> | Чистота (SNR): <b>' + snr.toFixed(0) + ' дБ</b> | Громкость: <b>' + rmsDb.toFixed(0) + ' дБ</b><br>' +
+        (issues.length ? '<div style="color:#ffb74d;margin:4px 0;">' + issues.join('<br>') + '</div>' : '') +
+        '<audio controls src="' + url + '" style="width:100%;height:32px;margin:6px 0;"></audio>' +
+        '<div class="row">' +
+        '<button type="button" onclick="useCheckedSample()" style="padding:6px;font-size:12px;margin:0;background:#4caf50;color:#fff;border-color:#2e7d32;">⬆️ Подставить в роль ниже</button>' +
+        '<a href="' + url + '" download="voice_sample_clean.wav" style="flex:1;"><button type="button" style="padding:6px;font-size:12px;margin:0;">💾 Скачать WAV</button></a>' +
+        '</div></div>';
+    } catch (e) { rep.innerHTML = '<span style="color:#ff5252;">Ошибка анализа: ' + e.message + '</span>'; }
+  };
+
+  window.useCheckedSample = () => {
+    if (!window._lastCheckedBlob) return;
+    const dt = new DataTransfer();
+    dt.items.add(new File([window._lastCheckedBlob], 'sample_' + Date.now() + '.wav', { type: 'audio/wav' }));
+    document.getElementById('vSampleFile').files = dt.files;
+    setSt('Проверенный образец подставлен в форму ниже — впиши роль и нажми «Сохранить»!');
+  };
+
+  function audioBufferToWavLocal(buffer) {
+    const len = buffer.length * 2 + 44, ab = new ArrayBuffer(len), v = new DataView(ab), ch = buffer.getChannelData(0);
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, len - 8, true); ws(8, 'WAVE'); ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, buffer.sampleRate, true); v.setUint32(28, buffer.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, buffer.length * 2, true);
+    for (let i = 0, p = 44; i < ch.length; i++, p += 2) { const s = Math.max(-1, Math.min(1, ch[i])); v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true); }
+    return new Blob([ab], { type: 'audio/wav' });
+  }
+})();
