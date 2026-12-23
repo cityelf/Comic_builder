@@ -7,15 +7,15 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
 const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json' };
 let DB = { version: '1.0-core', voices: [], heroes: [], chapters: [] }, dbSha = null;
 const $ = id => document.getElementById(id);
-const log = m => { $('log').textContent = `[${new Date().toLocaleTimeString()}] ${m}\n` + $('log').textContent; };
+const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
 const b64e = s => btoa(unescape(encodeURIComponent(s)));
 const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 
 async function gh(repo, path, method = 'GET', body = null) {
   const tok = localStorage.getItem('cb_gh');
   if (!tok) throw new Error('Нет GitHub Token');
-  const url = 'https://github.com' + CFG.owner + '/' + repo + '/contents/' + path;
-  const r = await fetch(url, {
+  const host = ['https:/', 'https://github.com', 'repos', CFG.owner, repo, 'contents', path].join('/');
+  const r = await fetch(host, {
     method,
     headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : null
