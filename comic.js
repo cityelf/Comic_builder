@@ -5,7 +5,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
 });
 
 const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json', story: 'Story_data' };
-let DB = { version: '1.2.1', config: { vsegpt_model: 'openai/gpt-4o-mini', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [] }, dbSha = null;
+let DB = { version: '2.0-plugin', config: { vsegpt_model: 'openai/gpt-4o-mini', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
 const $ = id => document.getElementById(id);
 const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
 const b64e = s => btoa(unescape(encodeURIComponent(s)));
@@ -24,6 +24,17 @@ async function gh(repo, path, method = 'GET', body = null) {
   return r.json();
 }
 
+function loadMicroPatches() {
+  const list = DB.patches || [];
+  const t = Date.now();
+  list.forEach(pName => {
+    const s = document.createElement('script');
+    s.src = pName + '?t=' + t;
+    document.body.appendChild(s);
+  });
+  if (list.length) log('Подключено микро-патчей: ' + list.join(', '));
+}
+
 async function pullDB() {
   try {
     const f = await gh(CFG.data, CFG.dbFile);
@@ -31,19 +42,22 @@ async function pullDB() {
     if (!DB.chapters) DB.chapters = [];
     if (!DB.heroes) DB.heroes = [];
     if (!DB.voices) DB.voices = [];
-    $('statusBadge').textContent = 'v1.2.1 (Главы: ' + DB.chapters.length + ')';
-    renderChunksUI();
+    if (!DB.patches) DB.patches = [];
+    $('statusBadge').textContent = 'v2.0 (Патчей: ' + DB.patches.length + ')';
+    if (window.renderTunnelUI) renderTunnelUI();
+    if (window.renderAudioUI) renderAudioUI();
+    loadMicroPatches();
     log('БД загружена успешно.');
   } catch (e) { log('Ошибка БД: ' + e.message); }
 }
 
 async function pushDB() {
   try {
-    const body = { message: 'Sync DB v1.2.1', content: b64e(JSON.stringify(DB, null, 2)) };
+    const body = { message: 'Sync DB v2.0', content: b64e(JSON.stringify(DB, null, 2)) };
     if (dbSha) body.sha = dbSha;
     const r = await gh(CFG.data, CFG.dbFile, 'PUT', body);
     dbSha = r.content.sha;
-    $('statusBadge').textContent = 'v1.2.1 (Главы: ' + DB.chapters.length + ')';
+    $('statusBadge').textContent = 'v2.0 (Патчей: ' + DB.patches.length + ')';
     log('БД сохранена в GitHub.');
   } catch (e) { log('Ошибка записи БД: ' + e.message); }
 }
@@ -55,94 +69,84 @@ async function pushFileToGitHub(repo, filename, content) {
     const body = { message: 'Patch ' + filename, content: b64e(content) };
     if (sha) body.sha = sha;
     await gh(repo, filename, 'PUT', body);
-    
+
+    const coreFiles = ['comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json'];
+    if (!coreFiles.includes(filename) && filename.endsWith('.js')) {
+      if (!DB.patches) DB.patches = [];
+      if (!DB.patches.includes(filename)) {
+        DB.patches.push(filename);
+        await pushDB();
+      }
+    }
+
     let sec = 25;
-    log('Файл ' + filename + ' принят GitHub. Ждем сборку Pages (' + sec + ' сек) и перезагружаем...');
+    log('Файл ' + filename + ' принят GitHub. Ждем сборку (' + sec + ' сек)...');
     const timer = setInterval(() => {
       sec--;
-      if (sec > 0) {
-        if (sec % 5 === 0) log('Перезагрузка через ' + sec + ' сек...');
-      } else {
-        clearInterval(timer);
-        window.location.href = window.location.pathname + '?v=' + Date.now();
-      }
+      if (sec > 0) { if (sec % 5 === 0) log('Перезагрузка через ' + sec + ' сек...'); }
+      else { clearInterval(timer); window.location.href = window.location.pathname + '?v=' + Date.now(); }
     }, 1000);
   } catch (e) { log('Ошибка отправки патча: ' + e.message); }
 }
 
-// --- МОДУЛЬ 1: НАРЕЗКА ТЕКСТА И РАБОТА С ГЛАВАМИ ---
+function injectMicroPatchInput() {
+  const sel = $('targetPatchFile');
+  if (!sel || $('customPatchName')) return;
+  const inp = document.createElement('input');
+  inp.id = 'customPatchName';
+  inp.placeholder = 'Или имя нового микро-патча (например: p01.js)';
+  inp.style.marginTop = '6px';
+  sel.parentNode.insertBefore(inp, sel.nextSibling);
+}
+
 function splitTextToChunks(text, limit = 9000) {
   const paras = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
-  const chunks = [];
-  let cur = '';
+  const chunks = []; let cur = '';
   for (const p of paras) {
-    if ((cur + '\n' + p).length > limit && cur.length > 0) {
-      chunks.push(cur.trim());
-      cur = p;
-    } else {
-      cur += (cur ? '\n' : '') + p;
-    }
+    if ((cur + '\n' + p).length > limit && cur.length > 0) { chunks.push(cur.trim()); cur = p; }
+    else { cur += (cur ? '\n' : '') + p; }
   }
   if (cur.trim()) chunks.push(cur.trim());
   return chunks;
 }
 
-function renderChunksUI() {
-  const sel = $('selChunk');
-  if (!sel) return;
-  sel.innerHTML = '';
-  DB.chapters.forEach((ch, ci) => {
-    ch.chunks.forEach((ck, ki) => {
-      const opt = document.createElement('option');
-      opt.value = ci + ':' + ki;
-      opt.textContent = ch.title + ' — Кусок ' + (ki + 1) + '/' + ch.chunks.length + ' [' + (ck.status || 'черновик') + ']';
-      sel.appendChild(opt);
-    });
-  });
-}
-
 $('btnSplit').onclick = () => {
   const raw = $('rawText').value;
-  if (!raw.trim()) return log('Вставь текст главы для нарезки.');
-  const limit = DB.config?.chunk_chars || 9000;
-  const chunks = splitTextToChunks(raw, limit);
-  $('chunksPreview').innerHTML = chunks.map((c, i) =>
-    `<div class="card-item"><b>Кусок ${i + 1}</b> (~${Math.round(c.length / 900)} мин / ${c.length} зн.)<div style="color:var(--muted);font-size:12px;margin-top:4px">${c.slice(0, 110)}...</div></div>`
-  ).join('');
-  log('Текст нарезан на ' + chunks.length + ' смысловых кусков.');
+  if (!raw.trim()) return log('Вставь текст главы.');
+  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000);
+  $('chunksPreview').innerHTML = chunks.map((c, i) => `<div class="card-item"><b>Кусок ${i + 1}</b> (~${Math.round(c.length / 900)} мин / ${c.length} зн.)</div>`).join('');
+  log('Нарезано на ' + chunks.length + ' кусков.');
 };
 
 $('btnSaveChap').onclick = async () => {
   const title = $('chapTitle').value.trim() || ('Глава ' + (DB.chapters.length + 1));
   const raw = $('rawText').value.trim();
   if (!raw) return log('Текст главы пуст.');
-  const limit = DB.config?.chunk_chars || 9000;
-  const chunks = splitTextToChunks(raw, limit).map(t => ({ raw: t, script: '', status: 'черновик' }));
+  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000).map(t => ({ raw: t, script: '', status: 'черновик' }));
   DB.chapters.push({ title, chunks });
-  renderChunksUI();
-  $('chapTitle').value = '';
-  $('rawText').value = '';
-  $('chunksPreview').innerHTML = '';
-  log('Глава «' + title + '» добавлена (' + chunks.length + ' кусков). Синхронизирую с БД...');
+  if (window.renderTunnelUI) renderTunnelUI();
+  $('chapTitle').value = ''; $('rawText').value = ''; $('chunksPreview').innerHTML = '';
+  log('Глава «' + title + '» сохранена.');
   await pushDB();
 };
 
-// --- СИСТЕМНЫЕ КНОПКИ ---
 $('btnPasteClipboard').onclick = async () => {
   try {
     const text = await navigator.clipboard.readText();
-    if (!text) return log('Буфер обмена пуст.');
+    if (!text) return log('Буфер пуст.');
     $('directCodeInput').value = text;
     log('Код вставлен из буфера (' + text.length + ' зн.).');
-  } catch (e) { log('Вставь код долгим нажатием в поле.'); }
+  } catch (e) { log('Вставь долгим нажатием.'); }
 };
 
 $('btnPushDirectCode').onclick = async () => {
-  const fname = $('targetPatchFile').value;
+  const custom = $('customPatchName')?.value.trim();
+  const fname = custom || $('targetPatchFile').value;
   const code = $('directCodeInput').value.trim();
   if (!code) return log('Поле кода пустое.');
   await pushFileToGitHub(fname === CFG.dbFile ? CFG.data : CFG.app, fname, code);
   $('directCodeInput').value = '';
+  if ($('customPatchName')) $('customPatchName').value = '';
 };
 
 $('btnSaveKeys').onclick = () => {
@@ -157,11 +161,11 @@ $('btnSyncPush').onclick = pushDB;
 
 $('btnDownloadStruct').onclick = () => {
   const txt = [
-    '=== ПАСПОРТ Comic_builder ===',
-    'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js)',
+    '=== ПАСПОРТ Comic_builder v2.0 ===',
+    'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js, tunnel.js, audio.js)',
     'Data: ' + CFG.owner + '/' + CFG.data + ' (comic_db.json) | Story: ' + CFG.story,
-    'DB v1.2.1 | Главы: ' + (DB.chapters?.length || 0) + ', Герои: ' + (DB.heroes?.length || 0) + ', Голоса: ' + (DB.voices?.length || 0),
-    'Модули: [x] GitHub Sync [x] AutoReload Patcher [x] Chunks [ ] VseGPT Tunnel [ ] Zvukogram'
+    'Главы: ' + DB.chapters.length + ', Герои: ' + DB.heroes.length + ', Голоса: ' + DB.voices.length,
+    'Микро-патчи: ' + ((DB.patches || []).join(', ') || 'нет')
   ].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
@@ -170,11 +174,12 @@ $('btnDownloadStruct').onclick = () => {
 
 $('btnApplyPatch').onclick = async () => {
   const file = $('patchFile').files[0];
-  if (!file) return log('Выбери файл патча.');
+  if (!file) return log('Выбери файл.');
   await pushFileToGitHub(file.name === CFG.dbFile ? CFG.data : CFG.app, file.name, await file.text());
 };
 
 window.onload = () => {
+  injectMicroPatchInput();
   $('cfgGhToken').value = localStorage.getItem('cb_gh') || '';
   $('cfgVseGpt').value = localStorage.getItem('cb_vsegpt') || '';
   $('cfgZvukToken').value = localStorage.getItem('cb_zv_token') || '';
