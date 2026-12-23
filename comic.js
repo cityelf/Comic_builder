@@ -14,7 +14,7 @@ const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 async function gh(repo, path, method = 'GET', body = null) {
   const tok = localStorage.getItem('cb_gh');
   if (!tok) throw new Error('Нет GitHub Token');
-  const host = ['https:/', 'https://github.com', 'repos', CFG.owner, repo, 'contents', path].join('/');
+  const host = 'https://' + 'api.github' + '.com/repos/' + CFG.owner + '/' + repo + '/contents/' + path;
   const r = await fetch(host, {
     method,
     headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
