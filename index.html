@@ -1,142 +1,125 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Comic Builder AI</title>
-<style>
-  body { font-family: sans-serif; background: #121212; color: #eee; margin: 0; padding: 12px; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 10px; }
-  .tab { flex: 1; padding: 9px 4px; background: #222; border: 1px solid #333; color: #aaa; text-align: center; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; }
-  .tab.active { background: #2e7d32; color: #fff; border-color: #2e7d32; }
-  .panel { display: none; }
-  .panel.active { display: block; }
-  input, textarea, select { width: 100%; box-sizing: border-box; background: #1e1e1e; color: #fff; border: 1px solid #333; padding: 9px; margin-bottom: 8px; border-radius: 6px; font-size: 14px; }
-  button { width: 100%; padding: 11px; background: #F4C2C2; color: #2A1A1F; border: 1px solid #E0A8A8; border-radius: 6px; font-size: 14px; font-weight: bold; cursor: pointer; margin-bottom: 8px; }
-  .btn-blue { background: #90caf9 !important; color: #0d1b2a !important; border-color: #64b5f6 !important; }
-  .btn-green { background: #2e7d32 !important; color: #fff !important; border-color: #1b5e20 !important; }
-  .btn-danger { background: #c62828 !important; color: #fff !important; border-color: #8e0000 !important; }
-  .card { background: #1c1c1c; border: 1px solid #333; padding: 10px; border-radius: 8px; margin-bottom: 10px; }
-  .status { font-size: 12px; color: #4caf50; margin-bottom: 8px; text-align: center; font-weight: bold; }
-  .bal { font-size: 12px; color: #90caf9; text-align: center; margin-bottom: 4px; }
-  .lbl { font-size: 12px; color: #aaa; margin-bottom: 4px; display: block; }
-  .row { display: flex; gap: 6px; align-items: center; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comic & Audio Studio</title>
+  <style>
+    :root { --bg: #0f1115; --card: #181b22; --line: #2a2f3a; --txt: #e6e9ef; --muted: #9aa4b2; --acc: #3b82f6; --ok: #10b981; --warn: #f59e0b; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--txt); padding: 12px; font-size: 14px; }
+    h1 { font-size: 18px; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+    .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 4px; }
+    .tab { background: var(--card); border: 1px solid var(--line); color: var(--txt); padding: 8px 12px; border-radius: 8px; white-space: nowrap; cursor: pointer; }
+    .tab.active { background: var(--acc); border-color: var(--acc); font-weight: 600; }
+    .panel { display: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .panel.active { display: block; }
+    label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+    input, textarea, select { width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--txt); padding: 8px; border-radius: 6px; font-size: 14px; }
+    textarea { min-height: 140px; resize: vertical; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    button { background: var(--acc); color: #fff; border: none; padding: 9px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; flex: 1; min-width: 110px; }
+    button.sec { background: #262b36; }
+    button.ok { background: var(--ok); }
+    button.warn { background: var(--warn); color: #111; }
+    .card-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 8px; background: var(--bg); }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: #262b36; color: var(--muted); }
+    #log { background: #090a0d; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-family: monospace; font-size: 12px; max-height: 130px; overflow-y: auto; color: #a5f3fc; margin-top: 10px; }
+  </style>
 </head>
 <body>
-<div class="tabs">
-  <div class="tab active" onclick="showTab('txt', this)">Текст</div>
-  <div class="tab" onclick="showTab('vox', this)">Голоса</div>
-  <div class="tab" onclick="showTab('snd', this)">Озвучка</div>
-  <div class="tab" onclick="showTab('cfg', this)">Ключ/Код</div>
-</div>
-<div id="balBar" class="bal">Проверка балансов...</div>
-<div id="status" class="status">Загрузка...</div>
+  <h1>
+    <span>Comic_builder v1.0</span>
+    <span id="statusBadge" class="badge">Не синхронизировано</span>
+  </h1>
 
-<div id="txt" class="panel active">
-  <div class="card">
-    <span class="lbl">1. Подтянуть книгу/сценарий из Story_data или загрузить файл:</span>
-    <select id="storyImportSel" onchange="importFromStoryData()"></select>
-    <select id="cTextSel" onchange="loadSavedText()"></select>
-    <input id="cTextTitle" placeholder="Название главы / сцены">
-    <input type="file" id="cTextFile" accept=".txt,.docx" onchange="importTextFile(this)">
+  <div class="tabs">
+    <button class="tab active" data-tab="ingest">1. Текст / Куски</button>
+    <button class="tab" data-tab="script">2. Сценарий / Туннель</button>
+    <button class="tab" data-tab="audio">3. Звукограм</button>
+    <button class="tab" data-tab="heroes">4. Герои / Голоса</button>
+    <button class="tab" data-tab="dev">5. Патчи / Структура</button>
+  </div>
+
+  <div id="tab-ingest" class="panel active">
+    <label>Название главы</label>
+    <input id="chapTitle" placeholder="Глава 1. Начало">
+    <label>Текст главы (вставь для редакции и нарезки по ~10 мин / 9000 зн.)</label>
+    <textarea id="rawText" placeholder="Вставь сюда текст книги..."></textarea>
     <div class="row">
-      <button type="button" onclick="pasteToText()">📋 Из буфера</button>
-      <button type="button" onclick="copyFromText()">📄 В буфер</button>
-      <button type="button" onclick="downloadTextFile()">💾 .txt</button>
+      <button class="sec" id="btnSplit">Нарезать по ~10 мин</button>
+      <button class="ok" id="btnSaveChap">Сохранить главу в БД</button>
     </div>
-    <textarea id="cEditor" rows="10" placeholder="Текст для озвучки..."></textarea>
-    <button type="button" class="btn-green" onclick="aiPrepareTextForZvukogram()">✨ Разметить роли и ударения (+) через Grok</button>
-    <button type="button" onclick="saveTextToVault()">☁️ Сохранить текст в сейф Comic_data</button>
+    <div id="chunksPreview"></div>
   </div>
-</div>
 
-<div id="vox" class="panel">
-  <div class="card" style="border-color:#1976d2;">
-    <span class="lbl">🎙️ Проверка микрофона и авто-подготовка WAV (до 52 сек):</span>
+  <div id="tab-script" class="panel">
+    <label>Выбор главы и куска</label>
+    <select id="selChunk"></select>
+    <label>Активные герои в сцене (поведение из БД)</label>
+    <div id="sceneHeroesBox" class="row"></div>
+    <label>Доп. указание для туннеля ВсеГПТ (необязательно)</label>
+    <input id="tunnelNote" placeholder="Например: мрачный темп, диалог на повышенных тонах">
     <div class="row">
-      <button type="button" id="btnRecStart" class="btn-blue" onclick="startMicCheck()">🔴 Записать 15–45 сек</button>
-      <button type="button" id="btnRecStop" class="btn-danger" onclick="stopMicCheck()" style="display:none;">⏹️ Стоп</button>
+      <button id="btnGenScript">Собрать сценарий (ВсеГПТ)</button>
+      <button class="sec" id="btnSaveScript">Сохранить правки</button>
     </div>
-    <input type="file" id="chkSampleFile" accept="audio/*" onchange="analyzeAudioFile(this.files[0])">
-    <div id="micReport" style="font-size:12px;margin-top:6px;"></div>
+    <label>Готовый сценарий (опечатки исправлены, эмоции и говорящие размечены)</label>
+    <textarea id="scriptOut" placeholder="Здесь появится размеченный сценарий..."></textarea>
   </div>
 
-  <div class="card">
-    <span class="lbl">Роли и голоса Звукограма (клоны подтягиваются автоматически):</span>
-    <input id="vRoleName" placeholder="Роль (АВТОР, НИКОЛАЙ, НАТА, МУЖСКОЙ...)">
-    <select id="vVoicePreset"></select>
+  <div id="tab-audio" class="panel">
+    <label>Настройка 5 голосов (ID из Звукограма)</label>
+    <div id="voicesBox"></div>
     <div class="row">
-      <input id="vZvTestTxt" value="Привет, проверим, как звучит этот голос." style="margin:0;flex:2;">
-      <button type="button" class="btn-blue" onclick="testSelectedZvVoice()" style="margin:0;flex:1;">🔊 Тест</button>
+      <button class="sec" id="btnFetchVoices">Загрузить список голосов API</button>
+      <button class="ok" id="btnRunTTS">Отправить кусок в Звукограм</button>
     </div>
-    <input id="vRoleNote" placeholder="Заметка (характер / описание)">
-    <span class="lbl">Эталонный файл в сейф (необязательно):</span>
-    <input type="file" id="vSampleFile" accept="audio/*">
-    <button type="button" class="btn-green" onclick="saveVoiceRole()">💾 Сохранить роль в базу</button>
+    <div id="audioResult" class="card-item">Статус озвучки: ожидание</div>
   </div>
-  <div id="vTableBox"></div>
-</div>
 
-<div id="snd" class="panel">
-  <div class="card">
-    <span class="lbl">1. Нарезка реплик из вкладки «Текст»:</span>
-    <button type="button" onclick="parseEditorToChunks()">🔄 Загрузить реплики из текста</button>
-    <span class="lbl">2. Фоновая музыка:</span>
-    <select id="mTrackSel"></select>
-    <input type="file" id="mUploadFile" accept="audio/*" onchange="uploadBgMusic(this)">
+  <div id="tab-heroes" class="panel">
+    <label>Добавить / обновить героя</label>
+    <input id="heroName" placeholder="Имя героя (как в книге)">
+    <select id="heroSlot">
+      <option value="GG1">ГГ 1</option>
+      <option value="GG2">ГГ 2</option>
+      <option value="SET1">Набор 1 (Мужской)</option>
+      <option value="SET2">Набор 2 (Женский)</option>
+      <option value="SET3">Набор 3 (Автор/Характер)</option>
+    </select>
+    <textarea id="heroBio" style="min-height:80px" placeholder="Характер, манера речи, поведение (или подтяни из Story_data)"></textarea>
     <div class="row">
-      <input id="mSynthPrompt" placeholder="Фон: дождь, тревога, кафе..." style="margin:0;flex:2;">
-      <button type="button" onclick="generateAmbientTrack()" style="margin:0;flex:1;">🎹 Создать</button>
+      <button class="ok" id="btnAddHero">Сохранить героя</button>
+      <button class="sec" id="btnImportStory">Импорт из Story_data</button>
     </div>
-    <span class="lbl" style="margin-top:6px;">Громкость фона (0–100%):</span>
-    <input id="mVol" type="number" min="0" max="100" value="15">
+    <div id="heroesList"></div>
   </div>
-  <div class="card">
-    <button type="button" class="btn-green" onclick="synthAllChunks()">🎙️ Озвучить все куски (Звукограм)</button>
-    <button type="button" onclick="exportMergedAudio()">🎬 Склеить и скачать сцену (.wav)</button>
-    <div id="sChunksList"></div>
-  </div>
-</div>
 
-<div id="cfg" class="panel">
-  <div class="card">
-    <span class="lbl">Токен GitHub:</span>
-    <input id="ghToken" type="password">
-    <span class="lbl">API-ключ VseGPT:</span>
-    <input id="aiToken" type="password">
-    <span class="lbl">Модель ИИ (VseGPT):</span>
-    <select id="aiModel"></select>
-    <span class="lbl">Email Звукограм:</span>
-    <input id="zvEmail" placeholder="твой@gmail.com">
-    <span class="lbl">API-токен Звукограм:</span>
-    <input id="zvToken" type="password">
-    <button type="button" class="btn-green" onclick="saveAllCfg()">💾 Сохранить все ключи</button>
-  </div>
-  <div class="card">
-    <span class="lbl">Обновление кода и полный дамп:</span>
+  <div id="tab-dev" class="panel">
+    <label>Ключи и токены (хранятся только в браузере телефона)</label>
+    <input id="cfgGhToken" type="password" placeholder="GitHub Token (для Comic_data, Comic_builder, Story_data)">
+    <input id="cfgVseGpt" type="password" placeholder="VseGPT API Key (sk-...)">
+    <input id="cfgZvukToken" type="password" placeholder="Zvukogram API Token">
+    <input id="cfgZvukEmail" placeholder="Zvukogram Email">
     <div class="row">
-      <button type="button" onclick="pasteCodeFromBuf()">📋 Вставить код</button>
-      <button type="button" class="btn-blue" onclick="downloadFullComicDump()">📦 Дамп .txt</button>
+      <button class="ok" id="btnSaveKeys">Сохранить ключи</button>
+      <button class="sec" id="btnSyncPull">Загрузить БД из GitHub</button>
+      <button class="sec" id="btnSyncPush">Выгрузить БД в GitHub</button>
     </div>
-    <textarea id="codePatchBox" rows="5" placeholder="Вставьте патч или полный код comic.js..."></textarea>
-    <button type="button" onclick="appendComicCode()">➕ Дописать патч в comic.js</button>
-    <button type="button" class="btn-green" onclick="replaceComicCodeFull()">🔄 Перезаписать comic.js целиком</button>
+    <hr style="border-color:var(--line);margin:12px 0">
+    <label>Структура и патчи</label>
+    <div class="row">
+      <button class="warn" id="btnDownloadStruct">Скачать структуру (.txt)</button>
+    </div>
+    <label>Загрузить файл замены (index.html, comic.js или patch.json)</label>
+    <input type="file" id="patchFile">
+    <div class="row">
+      <button id="btnApplyPatch">Залить файл / патч в GitHub</button>
+    </div>
   </div>
-</div>
 
-<script>
-function showTab(id, el) {
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.getElementById(id).classList.add('active');
-  if (el) el.classList.add('active');
-}
-(function() {
-  const s = document.createElement('script');
-  s.src = 'comic.js?v=' + Date.now();
-  document.body.appendChild(s);
-})();
-</script>
+  <div id="log">Готов к работе. Заполни ключи во вкладке «5. Патчи / Структура».</div>
+  <script src="comic.js"></script>
 </body>
 </html>
