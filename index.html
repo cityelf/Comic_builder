@@ -29,7 +29,7 @@
 </head>
 <body>
   <h1>
-    <span>Comic_builder v1.0</span>
+    <span>Comic_builder v1.1</span>
     <span id="statusBadge" class="badge">Не синхронизировано</span>
   </h1>
 
@@ -112,14 +112,29 @@
     <div class="row">
       <button class="warn" id="btnDownloadStruct">Скачать структуру (.txt)</button>
     </div>
-    <label>Загрузить файл замены (index.html, comic.js или patch.json)</label>
+    <label>Быстрый патч вставкой кода из буфера</label>
+    <select id="targetPatchFile">
+      <option value="comic.js">comic.js (Логика)</option>
+      <option value="index.html">index.html (Интерфейс)</option>
+      <option value="comic_db.json">comic_db.json (База)</option>
+    </select>
+    <textarea id="directCodeInput" style="min-height:90px;margin-top:6px" placeholder="Вставь сюда код целиком или нажми кнопку ниже..."></textarea>
+    <div class="row">
+      <button class="sec" id="btnPasteClipboard">Вставить из буфера</button>
+      <button class="ok" id="btnPushDirectCode">Зашить в GitHub</button>
+    </div>
+    <label>Или загрузить файлом (index.html, comic.js, comic_db.json)</label>
     <input type="file" id="patchFile">
     <div class="row">
-      <button id="btnApplyPatch">Залить файл / патч в GitHub</button>
+      <button id="btnApplyPatch">Залить файл в GitHub</button>
     </div>
   </div>
 
   <div id="log">Готов к работе. Заполни ключи во вкладке «5. Патчи / Структура».</div>
-    <script src="comic.js?v=2"></script>
+  <script>
+    const s = document.createElement('script');
+    s.src = 'comic.js?t=' + Date.now();
+    document.body.appendChild(s);
+  </script>
 </body>
 </html>
