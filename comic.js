@@ -1,3 +1,9 @@
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
+  b.classList.add('active');
+  document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+});
+
 const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json' };
 let DB = { version: '1.0-core', voices: [], heroes: [], chapters: [] }, dbSha = null;
 const $ = id => document.getElementById(id);
@@ -8,12 +14,13 @@ const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 async function gh(repo, path, method = 'GET', body = null) {
   const tok = localStorage.getItem('cb_gh');
   if (!tok) throw new Error('Нет GitHub Token');
-  const r = await fetch(`https://github.com{CFG.owner}/${repo}/contents/${path}`, {
+  const url = 'https://github.com' + CFG.owner + '/' + repo + '/contents/' + path;
+  const r = await fetch(url, {
     method,
-    headers: { 'Authorization': `Bearer ${tok}`, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+    headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : null
   });
-  if (!r.ok) throw new Error(`GH ${r.status}`);
+  if (!r.ok) throw new Error('GH ' + r.status);
   return r.json();
 }
 
@@ -21,7 +28,7 @@ async function pullDB() {
   try {
     const f = await gh(CFG.data, CFG.dbFile);
     dbSha = f.sha; DB = JSON.parse(b64d(f.content));
-    $('statusBadge').textContent = `v${DB.version || '1.0'}`;
+    $('statusBadge').textContent = 'v' + (DB.version || '1.0');
     log('БД загружена успешно.');
   } catch (e) { log('Ошибка БД: ' + e.message); }
 }
@@ -39,16 +46,11 @@ async function pushDB() {
 async function pushFileToGitHub(repo, filename, content) {
   let sha = null;
   try { sha = (await gh(repo, filename)).sha; } catch (_) {}
-  const body = { message: `Patch ${filename}`, content: b64e(content) };
+  const body = { message: 'Patch ' + filename, content: b64e(content) };
   if (sha) body.sha = sha;
   await gh(repo, filename, 'PUT', body);
-  log(`Файл ${filename} обновлен в ${repo}. Обнови страницу.`);
+  log('Файл ' + filename + ' обновлен в ' + repo + '. Обнови страницу.');
 }
-
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
-  b.classList.add('active'); $('tab-' + b.dataset.tab).classList.add('active');
-});
 
 $('btnSaveKeys').onclick = () => {
   localStorage.setItem('cb_gh', $('cfgGhToken').value.trim());
@@ -61,7 +63,7 @@ $('btnSyncPull').onclick = pullDB;
 $('btnSyncPush').onclick = pushDB;
 
 $('btnDownloadStruct').onclick = () => {
-  const txt = `CORE: ${CFG.owner}/${CFG.app} + ${CFG.data} | DB v${DB.version} | Главы: ${DB.chapters.length}, Герои: ${DB.heroes.length}, Голоса: ${DB.voices.length}`;
+  const txt = 'CORE: ' + CFG.owner + '/' + CFG.app + ' + ' + CFG.data + ' | DB v' + DB.version + ' | Главы: ' + DB.chapters.length;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
   a.download = 'Comic_builder_struct.txt'; a.click();
