@@ -1,10 +1,8 @@
 // p44.js — Авто-сохранение ID дорожек сцены, докачка без повторной оплаты и надёжные SFX/ручей
 (function patchSceneRecoveryAndCleanFx() {
-  const ZV_API = 'https://' + 'zvukogram' + '.com/index.php?r=api/';
-  const rawFetch = window.fetch.bind(window);
   let lastSceneIds = JSON.parse(localStorage.getItem('cb_last_scene_ids') || '[]');
 
-  // 1. Перехватываем ответы Звукограма в сцене и запоминаем ID каждой дорожки в localStorage
+  // 1. Запоминаем ID каждой дорожки в localStorage
   const prevFetch = window.fetch;
   window.fetch = async function(url, init) {
     const resp = await prevFetch.apply(this, arguments);
@@ -21,7 +19,7 @@
     return resp;
   };
 
-  // 2. Улучшенные оффлайн-сэмплы (без CORS-ошибок mixkit.co: мягкий ручей 4% + хлесткая пощёчина и дверь)
+  // 2. Улучшенные оффлайн-сэмплы (мягкий ручей + хлесткая пощёчина и дверь)
   if (window.SceneFX) {
     SceneFX.makeSfx = (kind, sr) => {
       const dur = kind.includes('двер') ? 0.55 : 0.28;
@@ -88,7 +86,7 @@
     btn.onclick = () => inp.click();
 
     inp.onchange = async () => {
-      const files = [...(inp.files || [])];
+      const files = Array.from(inp.files || []);
       if (files.length < 3) return log('Выбери сразу 3 файла: 1) Николай, 2) Тиль, 3) Наташа.');
       const xml = $('sceneXmlInput')?.value.trim();
       if (!xml) return log('Сначала вставь текст сцены в поле выше.');
@@ -97,7 +95,6 @@
       const sr = actx.sampleRate;
       const bufs = await Promise.all(files.slice(0, 3).map(async f => actx.decodeAudioData(await f.arrayBuffer())));
 
-      // Разбираем теги <dialog> и паузы
       const events = [];
       const rx = /<dialog\s+voice="([^"]+)"[^>]*>([\s\S]*?)<\/dialog>|<break\s+time="(\d+)(ms|s)"\s*\/?>|\[СЮДА ВСТАВИТЬ:\s*([^\]]+)\]/gi;
       let m;
@@ -113,13 +110,13 @@
         }
       }
 
-      const counts = [0, 1, 2].map(ri => events.filter(e => e.type === 'speech' && e.roleIdx === ri).length);
-      const sliced = [0, 1, 2].map(ri => {
+      const counts = new Array(3).fill(0).map((_, ri) => events.filter(e => e.type === 'speech' && e.roleIdx === ri).length);
+      const sliced = new Array(3).fill(0).map((_, ri) => {
         const ranges = SceneFX.sliceSilence(bufs[ri], counts[ri]);
         const pcm = bufs[ri].getChannelData(0);
         return ranges.map(rg => pcm.slice(rg.at(0), rg.at(1)));
       });
-      const cursors =;
+      const cursors = new Array(3).fill(0);
       const parts = events.map(ev => {
         if (ev.type === 'speech') return sliced[ev.roleIdx][cursors[ev.roleIdx]++] || new Float32Array(0);
         if (ev.type === 'pause') return new Float32Array(Math.floor(sr * ev.sec));
