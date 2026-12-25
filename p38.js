@@ -1,4 +1,4 @@
-// p38.js — Оптовая озвучка по ролям (1 запрос на героя + авто-нарезка по тишине и сборка диалога)
+// p38.js — Оптовая озвучка по ролям (1 запрос на героя + авто-нарезка по тишине)
 (function patchBulkRoleAssembler() {
   const ZV_API = 'https://' + 'zvukogram' + '.com/index.php?r=api/';
   const rawFetch = window.fetch.bind(window);
@@ -40,10 +40,10 @@
     return timeline.filter(item => {
       if (seen.has(item.roleKey)) return false;
       seen.add(item.roleKey);
-      if (item.text.length > 200) {
-        const cut = item.text.slice(0, 200);
+      if (item.text.length > 150) {
+        const cut = item.text.slice(0, 150);
         const dot = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('!'), cut.lastIndexOf('?'));
-        item.text = dot > 40 ? cut.slice(0, dot + 1) : cut + '...';
+        item.text = dot > 30 ? cut.slice(0, dot + 1) : cut + '...';
       }
       return true;
     });
@@ -58,7 +58,7 @@
     });
     const r = await rawFetch(ZV_API + (isShort ? 'text' : 'longtext'), { method: 'POST', body: fd });
     const d = await r.json();
-    if (d.balans !== undefined) log(`Баланс Звукограма после «${role.speaker}»: ${d.balans} ₽`);
+    if (d.balans !== undefined) log(`Баланс после «${role.speaker}»: ${d.balans} ₽`);
 
     let url = d.file_cors || d.file;
     if (!url && d.id) {
@@ -81,7 +81,6 @@
     const sr = audioBuf.sampleRate;
     if (expectedCount <= 1) return [[0, ch.length]];
 
-    // Ищем тихие участки длиннее 1.1 сек (разделители <break time="1.8s"/>)
     const silences = [];
     let sStart = -1;
     const minSamples = Math.floor(sr * 1.1);
@@ -95,7 +94,6 @@
         sStart = -1;
       }
     }
-    // Берём (expectedCount - 1) самых длинных пауз и сортируем по времени
     const cuts = silences
       .sort((a, b) => b.len - a.len)
       .slice(0, expectedCount - 1)
@@ -164,7 +162,9 @@
         const ranges = splitAudioBySilence(audioBuf, role.items.length);
         const pcm = audioBuf.getChannelData(0);
         role.items.forEach((it, j) => {
-          const [a, b] = ranges[j] ||;
+          const rItem = ranges[j];
+          const a = rItem ? rItem.at(0) : 0;
+          const b = rItem ? rItem.at(1) : 0;
           slicedByIdx[it.idx] = pcm.slice(a, b);
         });
       } catch (e) {
@@ -186,8 +186,11 @@
     log(`Готово! Оптовая сборка завершена (${roles.length} запросов вместо ${timeline.length}).`);
   }
 
-  setTimeout(() => {
+  function hookBulkButtons() {
     if ($('btnTest1MinTTS')) $('btnTest1MinTTS').onclick = () => runBulkAssembly(true);
     if ($('btnFullChunkTTS')) $('btnFullChunkTTS').onclick = () => runBulkAssembly(false);
-  }, 2400);
+  }
+
+  setTimeout(hookBulkButtons, 2600);
+  document.querySelector('[data-tab="audio"]')?.addEventListener('click', () => setTimeout(hookBulkButtons, 350));
 })();
