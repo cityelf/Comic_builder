@@ -24,7 +24,7 @@ async function gh(repo, path, method = 'GET', body = null) {
   return r.json();
 }
 
-async function loadMicroPatches() {
+function getActivePatchList() {
   const KEEP = new Set([
     'p01.js', 'p04.js', 'p07.js', 'p08.js', 'p09.js',
     'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js',
@@ -32,11 +32,15 @@ async function loadMicroPatches() {
     'p41.js', 'p42.js', 'p43.js',
     'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
   ]);
-  const list = (DB.patches || new Array()).filter(p => {
+  return (DB.patches || new Array()).filter(p => {
     if (KEEP.has(p)) return true;
     const m = String(p).match(/^p(\d+)\.js$/i);
     return m && Number(m.at(1)) >= 61;
   });
+}
+
+async function loadMicroPatches() {
+  const list = getActivePatchList();
   const t = Date.now();
   for (const pName of list) {
     await new Promise(res => {
@@ -195,17 +199,31 @@ $('btnSaveKeys').onclick = () => {
 $('btnSyncPull').onclick = pullDB;
 $('btnSyncPush').onclick = pushDB;
 
-$('btnDownloadStruct').onclick = () => {
-  const txt = [
-    '=== ПАСПОРТ Comic_builder v2.0 ===',
-    'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js, tunnel.js, audio.js)',
-    'Data: ' + CFG.owner + '/' + CFG.data + ' (comic_db.json) | Story: ' + CFG.story,
-    'Главы: ' + DB.chapters.length + ', Герои: ' + DB.heroes.length + ', Голоса: ' + DB.voices.length,
-    'Микро-патчи: ' + ((DB.patches || new Array()).join(', ') || 'нет')
-  ].join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
-  a.download = 'Comic_builder_struct.txt'; a.click();
+$('btnDownloadStruct').onclick = async () => {
+  log('Собираю полный дамп кода и активных модулей...');
+  try {
+    const activePatches = getActivePatchList();
+    const files = Array.of('index.html', 'comic.js', 'tunnel.js', 'audio.js', ...activePatches);
+    const out = Array.of(
+      '=== ПОЛНЫЙ ДАМП Comic_builder v2.0 ===',
+      'Главы: ' + DB.chapters.length + ' | Герои: ' + DB.heroes.length + ' | Голоса: ' + DB.voices.length,
+      'Активные модули (' + activePatches.length + '): ' + activePatches.join(', '),
+      '=== DB.voices ===\n' + JSON.stringify(DB.voices, null, 2)
+    );
+    for (const fn of files) {
+      try {
+        const res = await fetch(fn + '?t=' + Date.now());
+        if (res.ok) out.push('\n==================== FILE: ' + fn + ' ====================\n' + await res.text());
+      } catch (_) {}
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(Array.of(out.join('\n')), { type: 'text/plain;charset=utf-8' }));
+    a.download = 'Comic_builder_FULL_DUMP.txt';
+    a.click();
+    log('Полный дамп скачан: Comic_builder_FULL_DUMP.txt');
+  } catch (e) {
+    log('Ошибка дампа: ' + e.message);
+  }
 };
 
 $('btnApplyPatch').onclick = async () => {
