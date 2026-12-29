@@ -5,7 +5,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
 });
 
 const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json', story: 'Story_data' };
-let DB = { version: '2.0-plugin', config: { vsegpt_model: 'openai/gpt-4o-mini', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
+let DB = { version: '2.0-plugin', config: { vsegpt_model: 'anthropic/claude-sonnet-4.6', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
 const $ = id => document.getElementById(id);
 const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
 const b64e = s => btoa(unescape(encodeURIComponent(s)));
@@ -24,15 +24,26 @@ async function gh(repo, path, method = 'GET', body = null) {
   return r.json();
 }
 
-function loadMicroPatches() {
-  const list = DB.patches || [];
+async function loadMicroPatches() {
+  const KEEP = new Set([
+    'p01.js', 'p04.js', 'p08.js', 'p09.js',
+    'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js',
+    'p28.js', 'p29.js', 'p30.js', 'p31.js',
+    'p41.js', 'p42.js', 'p43.js',
+    'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
+  ]);
+  const list = (DB.patches || []).filter(p => KEEP.has(p));
   const t = Date.now();
-  list.forEach(pName => {
-    const s = document.createElement('script');
-    s.src = pName + '?t=' + t;
-    document.body.appendChild(s);
-  });
-  if (list.length) log('Подключено микро-патчей: ' + list.join(', '));
+  for (const pName of list) {
+    await new Promise(res => {
+      const s = document.createElement('script');
+      s.src = pName + '?t=' + t;
+      s.onload = res;
+      s.onerror = res;
+      document.body.appendChild(s);
+    });
+  }
+  if (list.length) log('Загружено чистых модулей: ' + list.length);
 }
 
 async function pullDB() {
@@ -43,10 +54,10 @@ async function pullDB() {
     if (!DB.heroes) DB.heroes = [];
     if (!DB.voices) DB.voices = [];
     if (!DB.patches) DB.patches = [];
-    $('statusBadge').textContent = 'v2.0 (Патчей: ' + DB.patches.length + ')';
+    $('statusBadge').textContent = 'v2.0 (Модулей: 24)';
     if (window.renderTunnelUI) renderTunnelUI();
     if (window.renderAudioUI) renderAudioUI();
-    loadMicroPatches();
+    await loadMicroPatches();
     log('БД загружена успешно.');
   } catch (e) { log('Ошибка БД: ' + e.message); }
 }
@@ -57,7 +68,6 @@ async function pushDB() {
     if (dbSha) body.sha = dbSha;
     const r = await gh(CFG.data, CFG.dbFile, 'PUT', body);
     dbSha = r.content.sha;
-    $('statusBadge').textContent = 'v2.0 (Патчей: ' + DB.patches.length + ')';
     log('БД сохранена в GitHub.');
   } catch (e) { log('Ошибка записи БД: ' + e.message); }
 }
@@ -94,7 +104,7 @@ function injectMicroPatchInput() {
   if (!sel || $('customPatchName')) return;
   const inp = document.createElement('input');
   inp.id = 'customPatchName';
-  inp.placeholder = 'Или имя нового микро-патча (например: p01.js)';
+  inp.placeholder = 'Или имя нового микро-патча (например: p61.js)';
   inp.style.marginTop = '6px';
   sel.parentNode.insertBefore(inp, sel.nextSibling);
 }
