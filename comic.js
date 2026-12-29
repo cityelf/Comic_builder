@@ -1,132 +1,208 @@
-/* p56.js — Сборка единого готового MP3 без таймаута */
-(function () {
-  if (window.__p56Applied) return;
-  window.__p56Applied = true;
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
+  b.classList.add('active');
+  document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+});
 
-  const ZV_HOST = ['https:/', 'zvukogram' + '.com', 'index.php?r=api/'].join('/');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json', story: 'Story_data' };
+let DB = { version: '2.0-plugin', config: { vsegpt_model: 'anthropic/claude-sonnet-4.6', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
+const b64e = s => btoa(unescape(encodeURIComponent(s)));
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 
-  function parseRoleTimeline(rawScript, isSample) {
-    let clean = rawScript.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/g, '').trim();
-    if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
-    const vMap = Object.fromEntries((DB.voices || []).map(v => [v.slot, v]));
-    const timeline = [];
+async function gh(repo, path, method = 'GET', body = null) {
+  const tok = localStorage.getItem('cb_gh');
+  if (!tok) throw new Error('Нет GitHub Token');
+  const host = ['https:/', 'api.' + 'github' + '.com', 'repos', CFG.owner, repo, 'contents', path].join('/');
+  const r = await fetch(host, {
+    method,
+    headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : null
+  });
+  if (!r.ok) throw new Error('GH ' + r.status);
+  return r.json();
+}
 
-    for (const line of clean.split(/\n+/).map(l => l.trim()).filter(Boolean)) {
-      if (/^<break/i.test(line)) continue;
-      const m = line.match(/^\[СЛОТ:\s*(\w+)[^\]]*?\]\s*(.+)$/i);
-      const slot = m ? m[1].toUpperCase() : 'SET1';
-      const whoM = line.match(/ГОВОРИТ:\s*([^|\]]+)/i);
-      const speaker = whoM ? whoM[1].trim() : slot;
-      const txt = m ? m[2].trim() : line.replace(/^\[[^\]]+\]\s*/, '').trim();
-      if (!txt) continue;
-
-      const cfg = vMap[slot] || vMap.SET1 || {};
-      const voice = cfg.voice_id || 'Медведь Топтыгин';
-      const dpM = line.match(/dP:\s*([+-]?\d+(?:\.\d+)?)/i);
-      const dsM = line.match(/dS:\s*([+-]?\d+(?:\.\d+)?)/i);
-      const pitch = (Number(cfg.pitch || 0) + (dpM ? Number(dpM[1]) : 0)).toFixed(1);
-      const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM[1]) : 0))).toFixed(2);
-      const roleKey = `${voice}|${speaker}|${pitch}|${speed}`;
-
-      const prev = timeline[timeline.length - 1];
-      if (prev && prev.roleKey === roleKey) prev.text += ' ' + txt;
-      else timeline.push({ roleKey, slot, speaker, voice, pitch, speed, text: txt });
-    }
-
-    if (!isSample) return timeline;
-    const seen = new Set();
-    return timeline.filter(it => {
-      if (seen.has(it.roleKey)) return false;
-      seen.add(it.roleKey);
-      if (it.text.length > 150) it.text = it.text.slice(0, 150).replace(/[^.!?…]+$/, '') || it.text.slice(0, 150);
-      return true;
+async function loadMicroPatches() {
+  const KEEP = new Set([
+    'p01.js', 'p04.js', 'p07.js', 'p08.js', 'p09.js',
+    'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js',
+    'p28.js', 'p29.js', 'p30.js', 'p31.js',
+    'p41.js', 'p42.js', 'p43.js',
+    'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
+  ]);
+  const list = (DB.patches || []).filter(p => KEEP.has(p));
+  const t = Date.now();
+  for (const pName of list) {
+    await new Promise(res => {
+      const s = document.createElement('script');
+      s.src = pName + '?t=' + t;
+      s.onload = res;
+      s.onerror = res;
+      document.body.appendChild(s);
     });
   }
+  if (list.length) log('Загружено чистых модулей: ' + list.length);
+}
 
-  function sliceMp3(mp3Buf, audioBuf, count) {
-    let raw = new Uint8Array(mp3Buf);
-    if (raw.length > 10 && raw[0] === 0x49 && raw[1] === 0x44 && raw[2] === 0x33) {
-      const sz = ((raw[6] & 0x7F) << 21) | ((raw[7] & 0x7F) << 14) | ((raw[8] & 0x7F) << 7) | (raw[9] & 0x7F);
-      raw = raw.subarray(Math.min(raw.length, 10 + sz));
-    }
-    if (count <= 1) return [raw];
-    const ch = audioBuf.getChannelData(0), minS = Math.floor(audioBuf.sampleRate * 1.1), sil = [];
-    for (let i = 0, st = -1; i < ch.length; i += 64) {
-      if (Math.abs(ch[i]) < 0.008) { if (st < 0) st = i; }
-      else { if (st >= 0 && i - st >= minS) sil.push({ r: ((st + i) / 2) / ch.length, l: i - st }); st = -1; }
-    }
-    const ratios = sil.sort((a, b) => b.l - a.l).slice(0, count - 1).map(s => s.r).sort((a, b) => a - b);
-    const parts = [];
-    let prev = 0;
-    for (const r of ratios) {
-      let cut = Math.max(0, Math.min(raw.length - 4, Math.floor(raw.length * r)));
-      for (let i = cut; i < Math.min(raw.length - 4, cut + 4096); i++) {
-        if (raw[i] === 0xFF && (raw[i + 1] & 0xE0) === 0xE0 && (raw[i + 1] & 0x06) !== 0) { cut = i; break; }
+async function pullDB() {
+  try {
+    const f = await gh(CFG.data, CFG.dbFile);
+    dbSha = f.sha; DB = JSON.parse(b64d(f.content));
+    if (!DB.chapters) DB.chapters = [];
+    if (!DB.heroes) DB.heroes = [];
+    if (!DB.voices) DB.voices = [];
+    if (!DB.patches) DB.patches = [];
+
+    const fixLabels = {
+      GG1: 'ГГ 1 (Николай)',
+      GG2: 'ГГ 2 (Наталья)',
+      SET1: 'Автор (Рассказчик)',
+      SET2: 'Мужские (втор.)',
+      SET3: 'Женские (втор.)'
+    };
+    DB.voices.forEach(v => { if (fixLabels[v.slot]) v.label = fixLabels[v.slot]; });
+
+    $('statusBadge').textContent = 'v2.0 (Модулей: 25)';
+    if (window.renderTunnelUI) renderTunnelUI();
+    if (window.renderAudioUI) renderAudioUI();
+    await loadMicroPatches();
+    log('БД загружена успешно.');
+  } catch (e) { log('Ошибка БД: ' + e.message); }
+}
+
+async function pushDB() {
+  try {
+    const body = { message: 'Sync DB v2.0', content: b64e(JSON.stringify(DB, null, 2)) };
+    if (dbSha) body.sha = dbSha;
+    const r = await gh(CFG.data, CFG.dbFile, 'PUT', body);
+    dbSha = r.content.sha;
+    log('БД сохранена в GitHub.');
+  } catch (e) { log('Ошибка записи БД: ' + e.message); }
+}
+
+async function pushFileToGitHub(repo, filename, content) {
+  try {
+    let sha = null;
+    try { sha = (await gh(repo, filename)).sha; } catch (_) {}
+    const body = { message: 'Patch ' + filename, content: b64e(content) };
+    if (sha) body.sha = sha;
+    await gh(repo, filename, 'PUT', body);
+
+    const coreFiles = ['comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json'];
+    if (!coreFiles.includes(filename) && filename.endsWith('.js')) {
+      if (!DB.patches) DB.patches = [];
+      if (!DB.patches.includes(filename)) {
+        DB.patches.push(filename);
+        await pushDB();
       }
-      parts.push(raw.subarray(prev, cut));
-      prev = cut;
     }
-    parts.push(raw.subarray(prev));
-    return parts;
+
+    let sec = 25;
+    log('Файл ' + filename + ' принят GitHub. Ждем сборку (' + sec + ' сек)...');
+    const timer = setInterval(() => {
+      sec--;
+      if (sec > 0) { if (sec % 5 === 0) log('Перезагрузка через ' + sec + ' сек...'); }
+      else { clearInterval(timer); window.location.href = window.location.pathname + '?v=' + Date.now(); }
+    }, 1000);
+  } catch (e) { log('Ошибка отправки патча: ' + e.message); }
+}
+
+function injectMicroPatchInput() {
+  const sel = $('targetPatchFile');
+  if (!sel || $('customPatchName')) return;
+  const inp = document.createElement('input');
+  inp.id = 'customPatchName';
+  inp.placeholder = 'Или имя нового микро-патча (например: p61.js)';
+  inp.style.marginTop = '6px';
+  sel.parentNode.insertBefore(inp, sel.nextSibling);
+}
+
+function splitTextToChunks(text, limit = 9000) {
+  const paras = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
+  const chunks = []; let cur = '';
+  for (const p of paras) {
+    if ((cur + '\n' + p).length > limit && cur.length > 0) { chunks.push(cur.trim()); cur = p; }
+    else { cur += (cur ? '\n' : '') + p; }
   }
+  if (cur.trim()) chunks.push(cur.trim());
+  return chunks;
+}
 
-  async function fetchRole(role, tok, mail, box) {
-    const text = role.items.map(it => it.text).join(' <break time="1.8s"/> ');
-    const fd = new URLSearchParams({ token: tok, email: mail, voice: role.voice, text, format: 'mp3', speed: role.speed, pitch: role.pitch });
-    const d = await (await fetch(ZV_HOST + (text.length <= 980 ? 'text' : 'longtext'), { method: 'POST', body: fd })).json();
-    let url = d.file_cors || d.file;
-    for (let i = 0; !url && d.id && i < 90; i++) {
-      await sleep(4000);
-      box.innerHTML = `⏳ «${role.speaker}» (ID ${d.id}): ${(i + 1) * 4} сек...`;
-      const sd = await (await fetch(ZV_HOST + 'result', { method: 'POST', body: new URLSearchParams({ token: tok, email: mail, id: String(d.id) }) })).json();
-      if (sd.file_cors || sd.file) url = sd.file_cors || sd.file;
-      if (sd.status === -1 || sd.error) throw new Error(sd.error || 'Сбой рендера');
-    }
-    if (!url) throw new Error('Таймаут для ' + role.speaker);
-    return await (await fetch(url)).arrayBuffer();
-  }
+$('btnSplit').onclick = () => {
+  const raw = $('rawText').value;
+  if (!raw.trim()) return log('Вставь текст главы.');
+  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000);
+  $('chunksPreview').innerHTML = chunks.map((c, i) => `<div class="card-item"><b>Кусок ${i + 1}</b> (~${Math.round(c.length / 900)} мин / ${c.length} зн.)</div>`).join('');
+  log('Нарезано на ' + chunks.length + ' кусков.');
+};
 
-  async function buildCleanMp3(isSample) {
-    const val = $('selAudioReadyScript')?.value || $('selChunk')?.value;
-    if (!val) return log('Выбери кусок.');
-    const [ci, ki] = val.split(':').map(Number);
-    const ch = DB.chapters[ci], ck = ch?.chunks[ki];
-    const tok = localStorage.getItem('cb_zv_token'), mail = localStorage.getItem('cb_zv_email');
-    if (!ck?.script?.trim() || !tok || !mail) return log('Проверь сценарий и ключи Звукограма.');
+$('btnSaveChap').onclick = async () => {
+  const title = $('chapTitle').value.trim() || ('Глава ' + (DB.chapters.length + 1));
+  const raw = $('rawText').value.trim();
+  if (!raw) return log('Текст главы пуст.');
+  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000).map(t => ({ raw: t, script: '', status: 'черновик' }));
+  DB.chapters.push({ title, chunks });
+  if (window.renderTunnelUI) renderTunnelUI();
+  $('chapTitle').value = ''; $('rawText').value = ''; $('chunksPreview').innerHTML = '';
+  log('Глава «' + title + '» сохранена.');
+  await pushDB();
+};
 
-    const timeline = parseRoleTimeline(ck.script, isSample);
-    const map = new Map();
-    timeline.forEach((it, idx) => {
-      if (!map.has(it.roleKey)) map.set(it.roleKey, { speaker: it.speaker, voice: it.voice, pitch: it.pitch, speed: it.speed, items: [] });
-      map.get(it.roleKey).items.push({ idx, text: it.text });
-    });
-    const roles = [...map.values()];
-    if (!confirm(`Оптовый MP3 (${roles.length} запросов)?`)) return;
+$('btnPasteClipboard').onclick = async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) return log('Буфер пуст.');
+    $('directCodeInput').value = text;
+    log('Код вставлен из буфера (' + text.length + ' зн.).');
+  } catch (e) { log('Вставь долгим нажатием.'); }
+};
 
-    const bufs = [], box = $('audioResult');
-    for (let r = 0; r < roles.length; r++) {
-      box.innerHTML = `📦 Запись ${r + 1}/${roles.length}: <b>${roles[r].speaker}</b>...`;
-      try { bufs.push(await fetchRole(roles[r], tok, mail, box)); }
-      catch (e) { box.innerHTML = `<b style="color:#f87171">${e.message}</b>`; return; }
-    }
+$('btnPushDirectCode').onclick = async () => {
+  const custom = $('customPatchName')?.value.trim();
+  const fname = custom || $('targetPatchFile').value;
+  const code = $('directCodeInput').value.trim();
+  if (!code) return log('Поле кода пустое.');
+  await pushFileToGitHub(fname === CFG.dbFile ? CFG.data : CFG.app, fname, code);
+  $('directCodeInput').value = '';
+  if ($('customPatchName')) $('customPatchName').value = '';
+};
 
-    const actx = new (window.AudioContext || window.webkitAudioContext)();
-    const out = new Array(timeline.length);
-    for (let r = 0; r < roles.length; r++) {
-      const ab = bufs[r], audioBuf = await actx.decodeAudioData(ab.slice(0));
-      sliceMp3(ab, audioBuf, roles[r].items.length).forEach((p, j) => { out[roles[r].items[j].idx] = p; });
-    }
-    const blob = new Blob(out.filter(Boolean), { type: 'audio/mpeg' });
-    const url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(2);
-    const name = `${ch.title}_Кусок_${ki + 1}${isSample ? '_TEST' : ''}`.replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-]/g, '_');
-    box.innerHTML = `<div style="color:var(--ok);font-weight:600">✅ Чистый MP3 (${mb} МБ)</div><audio controls src="${url}" style="width:100%;margin:6px 0"></audio><a href="${url}" download="${name}.mp3" style="display:block;text-align:center;background:var(--ok);color:#fff;padding:9px;border-radius:6px;text-decoration:none;font-weight:600">⬇ Скачать ${name}.mp3</a>`;
-  }
+$('btnSaveKeys').onclick = () => {
+  localStorage.setItem('cb_gh', $('cfgGhToken').value.trim());
+  localStorage.setItem('cb_vsegpt', $('cfgVseGpt').value.trim());
+  localStorage.setItem('cb_zv_token', $('cfgZvukToken').value.trim());
+  localStorage.setItem('cb_zv_email', $('cfgZvukEmail').value.trim());
+  log('Ключи сохранены.'); pullDB();
+};
+$('btnSyncPull').onclick = pullDB;
+$('btnSyncPush').onclick = pushDB;
 
-  const bind = () => {
-    if ($('btnTest1MinTTS')) $('btnTest1MinTTS').onclick = () => buildCleanMp3(true);
-    if ($('btnFullChunkTTS')) $('btnFullChunkTTS').onclick = () => buildCleanMp3(false);
-  };
-  setTimeout(bind, 3100);
-  document.querySelector('[data-tab="audio"]')?.addEventListener('click', () => setTimeout(bind, 400));
-})();
+$('btnDownloadStruct').onclick = () => {
+  const txt = [
+    '=== ПАСПОРТ Comic_builder v2.0 ===',
+    'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js, tunnel.js, audio.js)',
+    'Data: ' + CFG.owner + '/' + CFG.data + ' (comic_db.json) | Story: ' + CFG.story,
+    'Главы: ' + DB.chapters.length + ', Герои: ' + DB.heroes.length + ', Голоса: ' + DB.voices.length,
+    'Микро-патчи: ' + ((DB.patches || []).join(', ') || 'нет')
+  ].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'Comic_builder_struct.txt'; a.click();
+};
+
+$('btnApplyPatch').onclick = async () => {
+  const file = $('patchFile').files[0];
+  if (!file) return log('Выбери файл.');
+  await pushFileToGitHub(file.name === CFG.dbFile ? CFG.data : CFG.app, file.name, await file.text());
+};
+
+window.onload = () => {
+  injectMicroPatchInput();
+  $('cfgGhToken').value = localStorage.getItem('cb_gh') || '';
+  $('cfgVseGpt').value = localStorage.getItem('cb_vsegpt') || '';
+  $('cfgZvukToken').value = localStorage.getItem('cb_zv_token') || '';
+  $('cfgZvukEmail').value = localStorage.getItem('cb_zv_email') || '';
+  if (localStorage.getItem('cb_gh')) pullDB();
+};
