@@ -5,7 +5,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
 });
 
 const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json', story: 'Story_data' };
-let DB = { version: '2.0-plugin', config: { vsegpt_model: 'anthropic/claude-sonnet-4.6', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
+let DB = { version: '2.0-plugin', config: { vsegpt_model: 'anthropic/claude-sonnet-4.6', chunk_chars: 9000 }, voices: new Array(), heroes: new Array(), chapters: new Array(), patches: new Array() }, dbSha = null;
 const $ = id => document.getElementById(id);
 const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
 const b64e = s => btoa(unescape(encodeURIComponent(s)));
@@ -32,7 +32,7 @@ async function loadMicroPatches() {
     'p41.js', 'p42.js', 'p43.js',
     'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
   ]);
-  const list = (DB.patches || []).filter(p => KEEP.has(p));
+  const list = (DB.patches || new Array()).filter(p => KEEP.has(p));
   const t = Date.now();
   for (const pName of list) {
     await new Promise(res => {
@@ -50,10 +50,10 @@ async function pullDB() {
   try {
     const f = await gh(CFG.data, CFG.dbFile);
     dbSha = f.sha; DB = JSON.parse(b64d(f.content));
-    if (!DB.chapters) DB.chapters = [];
-    if (!DB.heroes) DB.heroes = [];
-    if (!DB.voices) DB.voices = [];
-    if (!DB.patches) DB.patches = [];
+    if (!DB.chapters) DB.chapters = new Array();
+    if (!DB.heroes) DB.heroes = new Array();
+    if (!DB.voices) DB.voices = new Array();
+    if (!DB.patches) DB.patches = new Array();
 
     const fixLabels = {
       GG1: 'ГГ 1 (Николай)',
@@ -90,9 +90,9 @@ async function pushFileToGitHub(repo, filename, content) {
     if (sha) body.sha = sha;
     await gh(repo, filename, 'PUT', body);
 
-    const coreFiles = ['comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json'];
+    const coreFiles = new Array('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json');
     if (!coreFiles.includes(filename) && filename.endsWith('.js')) {
-      if (!DB.patches) DB.patches = [];
+      if (!DB.patches) DB.patches = new Array();
       if (!DB.patches.includes(filename)) {
         DB.patches.push(filename);
         await pushDB();
@@ -114,14 +114,14 @@ function injectMicroPatchInput() {
   if (!sel || $('customPatchName')) return;
   const inp = document.createElement('input');
   inp.id = 'customPatchName';
-  inp.placeholder = 'Или имя нового микро-патча (например: p61.js)';
+  inp.placeholder = 'Обязательно впиши имя патча (например: p54.js)';
   inp.style.marginTop = '6px';
   sel.parentNode.insertBefore(inp, sel.nextSibling);
 }
 
 function splitTextToChunks(text, limit = 9000) {
   const paras = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
-  const chunks = []; let cur = '';
+  const chunks = new Array(); let cur = '';
   for (const p of paras) {
     if ((cur + '\n' + p).length > limit && cur.length > 0) { chunks.push(cur.trim()); cur = p; }
     else { cur += (cur ? '\n' : '') + p; }
@@ -161,12 +161,14 @@ $('btnPasteClipboard').onclick = async () => {
 
 $('btnPushDirectCode').onclick = async () => {
   const custom = $('customPatchName')?.value.trim();
-  const fname = custom || $('targetPatchFile').value;
+  if (!custom) return alert('Сначала впиши имя файла патча (например: p54.js) в поле выше!');
+  const coreFiles = new Array('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json');
+  if (coreFiles.includes(custom)) return alert('Защита ядра: перезапись ' + custom + ' через быстрый патч заблокирована!');
   const code = $('directCodeInput').value.trim();
   if (!code) return log('Поле кода пустое.');
-  await pushFileToGitHub(fname === CFG.dbFile ? CFG.data : CFG.app, fname, code);
+  await pushFileToGitHub(CFG.app, custom, code);
   $('directCodeInput').value = '';
-  if ($('customPatchName')) $('customPatchName').value = '';
+  $('customPatchName').value = '';
 };
 
 $('btnSaveKeys').onclick = () => {
@@ -185,7 +187,7 @@ $('btnDownloadStruct').onclick = () => {
     'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js, tunnel.js, audio.js)',
     'Data: ' + CFG.owner + '/' + CFG.data + ' (comic_db.json) | Story: ' + CFG.story,
     'Главы: ' + DB.chapters.length + ', Герои: ' + DB.heroes.length + ', Голоса: ' + DB.voices.length,
-    'Микро-патчи: ' + ((DB.patches || []).join(', ') || 'нет')
+    'Микро-патчи: ' + ((DB.patches || new Array()).join(', ') || 'нет')
   ].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
@@ -193,7 +195,7 @@ $('btnDownloadStruct').onclick = () => {
 };
 
 $('btnApplyPatch').onclick = async () => {
-  const file = $('patchFile').files[0];
+  const file = $('patchFile').files.item(0);
   if (!file) return log('Выбери файл.');
   await pushFileToGitHub(file.name === CFG.dbFile ? CFG.data : CFG.app, file.name, await file.text());
 };
