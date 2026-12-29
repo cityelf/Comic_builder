@@ -9,9 +9,9 @@ const PRESETS = Array.of(
 );
 
 window.renderAudioUI = function () {
-  const box = $('voicesBox');
+  const box = document.getElementById('voicesBox');
   if (!box || !window.DB) return;
-  DB.voices = DB.voices || new Array();
+  if (!DB.voices) DB.voices = new Array();
   let dirty = false;
   for (const p of PRESETS) {
     const ex = DB.voices.find(v => v.slot === p.slot);
@@ -42,3 +42,8 @@ window.renderAudioUI = function () {
   });
   if (dirty && window.pushDB) pushDB();
 };
+
+setInterval(() => {
+  const b = document.getElementById('voicesBox');
+  if (window.DB && DB.voices && b && b.children.length === 0) window.renderAudioUI();
+}, 700);
