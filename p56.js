@@ -1,4 +1,4 @@
-/* p56.js — Сборка единого MP3 по слотам [SET1/GG1/GG2/SET2/SET3] + обрезка QUESTIONS */
+/* p56.js — Сборка единого MP3 по 7 слотам + умные паузы + громкость по эмоции */
 (function () {
   if (window.__p56Applied) return;
   window.__p56Applied = true;
@@ -6,33 +6,51 @@
   const ZV_HOST = ['https:/', 'zvukogram' + '.com', 'index.php?r=api/'].join('/');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+  function ensureLame() {
+    if (window.lamejs) return Promise.resolve();
+    return new Promise(res => {
+      const s = document.createElement('script');
+      s.src = ['https:/', 'cdn.jsdelivr' + '.net', 'npm', 'lamejs@1.2.1', 'lame.min.js'].join('/');
+      s.onload = res; s.onerror = res;
+      document.head.appendChild(s);
+    });
+  }
+
+  function getGain(emo) {
+    const e = String(emo || '').toLowerCase();
+    if (/ш[её]пот|вполголоса|испуг|тихо|смущ[её]н/.test(e)) return 0.65;
+    if (/злост|ярост|рык|угроз|крик|жёстк|груб|сердит/.test(e)) return 1.28;
+    return 1.0;
+  }
+
   function parseRoleTimeline(rawScript, isSample) {
     const fence = String.fromCharCode(96, 96, 96);
-    let clean = String(rawScript || '').split('===QUESTIONS===')[0].split(fence).join('').replace(/^json\s*/i, '').trim();
+    let clean = String(rawScript || '').split('===QUESTIONS===').at(0).split(fence).at(0).trim();
     if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
     const vMap = Object.fromEntries((DB.voices || new Array()).map(v => [v.slot, v]));
     const timeline = new Array();
 
     for (const line of clean.split(/\n+/).map(l => l.trim()).filter(Boolean)) {
       if (/^<break/i.test(line)) continue;
-      const m = line.match(/^\[(?:СЛОТ:\s*)?(GG1|GG2|SET1|SET2|SET3)\b[^\]]*?\]\s*(.+)$/i);
+      const m = line.match(/^\[(?:СЛОТ:\s*)?(GG1|GG2|SET1|SET2|SET3|SET4|SET5)\b[^\]]*?\]\s*(.+)$/i);
       const slot = m ? m.at(1).toUpperCase() : 'SET1';
       const whoM = line.match(/ГОВОРИТ:\s*([^|\]]+)/i);
+      const emoM = line.match(/ЭМОЦИЯ:\s*([^|\]]+)/i);
       const speaker = whoM ? whoM.at(1).trim() : slot;
+      const gain = getGain(emoM ? emoM.at(1) : '');
       const txt = m ? m.at(2).trim() : line.replace(/^\[[^\]]+\]\s*/, '').trim();
-      if (!txt) continue;
+      if (!txt || /^json$/i.test(txt)) continue;
 
       const cfg = vMap[slot] || vMap.SET1 || {};
       const voice = cfg.voice_id || 'Медведь Топтыгин';
+      const isClone = /clone/i.test(voice);
       const dpM = line.match(/dP:\s*([+-]?\d+(?:\.\d+)?)/i);
       const dsM = line.match(/dS:\s*([+-]?\d+(?:\.\d+)?)/i);
-      const pitch = (Number(cfg.pitch || 0) + (dpM ? Number(dpM.at(1)) : 0)).toFixed(1);
+      const pitch = isClone ? Number(cfg.pitch || 0).toFixed(1) : (Number(cfg.pitch || 0) + (dpM ? Number(dpM.at(1)) : 0)).toFixed(1);
       const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM.at(1)) : 0))).toFixed(2);
       const roleKey = [voice, speaker, pitch, speed].join('|');
 
-      const prev = timeline.at(-1);
-      if (prev && prev.roleKey === roleKey) prev.text += ' ' + txt;
-      else timeline.push({ roleKey, slot, speaker, voice, pitch, speed, text: txt });
+      timeline.push({ roleKey, slot, speaker, voice, pitch, speed, gain, text: txt });
     }
 
     if (!isSample) return timeline;
@@ -45,31 +63,54 @@
     });
   }
 
-  function sliceMp3(mp3Buf, audioBuf, count) {
-    let raw = new Uint8Array(mp3Buf);
-    if (raw.length > 10 && raw.at(0) === 0x49 && raw.at(1) === 0x44 && raw.at(2) === 0x33) {
-      const sz = ((raw.at(6) & 0x7F) << 21) | ((raw.at(7) & 0x7F) << 14) | ((raw.at(8) & 0x7F) << 7) | (raw.at(9) & 0x7F);
-      raw = raw.subarray(Math.min(raw.length, 10 + sz));
-    }
-    if (count <= 1) return Array.of(raw);
-    const ch = audioBuf.getChannelData(0), minS = Math.floor(audioBuf.sampleRate * 1.1), sil = new Array();
+  function slicePcmSmart(audioBuf, items) {
+    const ch = audioBuf.getChannelData(0), sr = audioBuf.sampleRate, count = items.length;
+    const minSil = Math.floor(sr * 1.15), silences = new Array();
     for (let i = 0, st = -1; i < ch.length; i += 64) {
       if (Math.abs(ch[i]) < 0.008) { if (st < 0) st = i; }
-      else { if (st >= 0 && i - st >= minS) sil.push({ r: ((st + i) / 2) / ch.length, l: i - st }); st = -1; }
+      else { if (st >= 0 && (i - st) >= minSil) silences.push({ mid: Math.floor((st + i) / 2), len: i - st }); st = -1; }
     }
-    const ratios = sil.sort((a, b) => b.l - a.l).slice(0, count - 1).map(s => s.r).sort((a, b) => a - b);
+    const cuts = silences.sort((a, b) => b.len - a.len).slice(0, Math.max(0, count - 1)).map(s => s.mid).sort((a, b) => a - b);
+    const bounds = Array.of(0, ...cuts, ch.length), segments = new Array();
+    for (let j = 0; j < count; j++) {
+      let s = bounds.at(j), e = bounds.at(j + 1);
+      while (s < e - 100 && Math.abs(ch[s]) < 0.006) s++;
+      while (e > s + 100 && Math.abs(ch[e - 1]) < 0.006) e--;
+      s = Math.max(bounds.at(j), s - Math.floor(sr * 0.04));
+      e = Math.min(bounds.at(j + 1), e + Math.floor(sr * 0.05));
+      const gain = items.at(j)?.gain || 1.0, seg = new Float32Array(Math.max(1, e - s));
+      for (let k = 0; k < seg.length; k++) seg[k] = Math.max(-0.98, Math.min(0.98, ch[s + k] * gain));
+      segments.push({ pcm: seg, sr });
+    }
+    return segments;
+  }
+
+  function encodeMp3Mix(segments, timeline) {
+    const sr = segments.at(0)?.sr || 24000;
+    const gapDialog = new Float32Array(Math.floor(sr * 0.24));
+    const gapScene = new Float32Array(Math.floor(sr * 0.85));
     const parts = new Array();
-    let prev = 0;
-    for (const r of ratios) {
-      let cut = Math.max(0, Math.min(raw.length - 4, Math.floor(raw.length * r)));
-      for (let i = cut; i < Math.min(raw.length - 4, cut + 4096); i++) {
-        if (raw[i] === 0xFF && (raw[i + 1] & 0xE0) === 0xE0 && (raw[i + 1] & 0x06) !== 0) { cut = i; break; }
+    for (let i = 0; i < segments.length; i++) {
+      parts.push(segments.at(i).pcm);
+      if (i < segments.length - 1) {
+        const cur = timeline.at(i), nxt = timeline.at(i + 1);
+        const isScene = cur.speaker !== nxt.speaker && (nxt.slot === 'SET4' || nxt.slot === 'SET5' || cur.slot === 'SET1');
+        parts.push(isScene ? gapScene : gapDialog);
       }
-      parts.push(raw.subarray(prev, cut));
-      prev = cut;
     }
-    parts.push(raw.subarray(prev));
-    return parts;
+    const total = parts.reduce((acc, p) => acc + p.length, 0);
+    const merged = new Float32Array(total);
+    for (let i = 0, pos = 0; i < parts.length; i++) { merged.set(parts.at(i), pos); pos += parts.at(i).length; }
+    const enc = new lamejs.Mp3Encoder(1, sr, 128), mp3 = new Array();
+    for (let i = 0; i < merged.length; i += 1152) {
+      const sl = new Int16Array(Math.min(1152, merged.length - i));
+      for (let j = 0; j < sl.length; j++) { const v = merged[i + j]; sl[j] = v < 0 ? v * 0x8000 : v * 0x7FFF; }
+      const b = enc.encodeBuffer(sl);
+      if (b.length) mp3.push(b);
+    }
+    const end = enc.flush();
+    if (end.length) mp3.push(end);
+    return new Blob(mp3, { type: 'audio/mpeg' });
   }
 
   async function fetchRole(role, tok, mail, box) {
@@ -97,11 +138,14 @@
     const tok = localStorage.getItem('cb_zv_token'), mail = localStorage.getItem('cb_zv_email');
     if (!ck?.script?.trim() || !tok || !mail) return log('Проверь сценарий и ключи Звукограма.');
 
+    await ensureLame();
+    if (!window.lamejs) return log('Не удалось загрузить MP3-кодировщик.');
+
     const timeline = parseRoleTimeline(ck.script, isSample);
     const map = new Map();
     timeline.forEach((it, idx) => {
       if (!map.has(it.roleKey)) map.set(it.roleKey, { speaker: it.speaker, voice: it.voice, pitch: it.pitch, speed: it.speed, items: new Array() });
-      map.get(it.roleKey).items.push({ idx, text: it.text });
+      map.get(it.roleKey).items.push({ idx, text: it.text, gain: it.gain });
     });
     const roles = Array.from(map.values());
     if (!confirm('Оптовый MP3 (' + roles.length + ' ролей: ' + roles.map(r => r.speaker).join(', ') + ')?')) return;
@@ -117,9 +161,9 @@
     const out = new Array(timeline.length);
     for (let r = 0; r < roles.length; r++) {
       const ab = bufs[r], audioBuf = await actx.decodeAudioData(ab.slice(0));
-      sliceMp3(ab, audioBuf, roles[r].items.length).forEach((p, j) => { out[roles[r].items[j].idx] = p; });
+      slicePcmSmart(audioBuf, roles[r].items).forEach((seg, j) => { out[roles[r].items[j].idx] = seg; });
     }
-    const blob = new Blob(out.filter(Boolean), { type: 'audio/mpeg' });
+    const blob = encodeMp3Mix(out.filter(Boolean), timeline);
     const url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(2);
     const name = (ch.title + '_Кусок_' + (ki + 1) + (isSample ? '_TEST' : '')).replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-]/g, '_');
     box.innerHTML = '<div style="color:var(--ok);font-weight:600">✅ Чистый MP3 (' + mb + ' МБ)</div><audio controls src="' + url + '" style="width:100%;margin:6px 0"></audio><a href="' + url + '" download="' + name + '.mp3" style="display:block;text-align:center;background:var(--ok);color:#fff;padding:9px;border-radius:6px;text-decoration:none;font-weight:600">⬇ Скачать ' + name + '.mp3</a>';
@@ -129,6 +173,6 @@
     if ($('btnTest1MinTTS')) $('btnTest1MinTTS').onclick = () => buildCleanMp3(true);
     if ($('btnFullChunkTTS')) $('btnFullChunkTTS').onclick = () => buildCleanMp3(false);
   };
-  setTimeout(bind, 3100);
+  setTimeout(bind, 3200);
   document.querySelector('[data-tab="audio"]')?.addEventListener('click', () => setTimeout(bind, 400));
 })();
