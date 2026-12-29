@@ -14,7 +14,7 @@ const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 async function gh(repo, path, method = 'GET', body = null) {
   const tok = localStorage.getItem('cb_gh');
   if (!tok) throw new Error('Нет GitHub Token');
-  const host = ['https:/', 'api.' + 'github' + '.com', 'repos', CFG.owner, repo, 'contents', path].join('/');
+  const host = Array.of('https:/', 'api.' + 'github' + '.com', 'repos', CFG.owner, repo, 'contents', path).join('/');
   const r = await fetch(host, {
     method,
     headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
@@ -25,7 +25,7 @@ async function gh(repo, path, method = 'GET', body = null) {
 }
 
 function getActivePatchList() {
-  const KEEP = new Set(['p01.js', 'p04.js', 'p08.js', 'p09.js', 'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js', 'p28.js', 'p29.js', 'p30.js', 'p31.js', 'p41.js', 'p42.js', 'p43.js', 'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js', 'p61.js']);
+  const KEEP = new Set(Array.of('p01.js', 'p04.js', 'p08.js', 'p09.js', 'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js', 'p28.js', 'p29.js', 'p30.js', 'p31.js', 'p41.js', 'p42.js', 'p43.js', 'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js', 'p61.js'));
   const base = (DB.patches || new Array()).filter(p => KEEP.has(p) || (/^p(\d+)\.js$/i.test(p) && Number(p.slice(1, -3)) >= 61));
   if (!base.includes('p61.js')) base.push('p61.js');
   return base;
@@ -70,7 +70,7 @@ async function pushFileToGitHub(repo, filename, content) {
     const body = { message: 'Patch ' + filename, content: b64e(content) };
     if (sha) body.sha = sha;
     await gh(repo, filename, 'PUT', body);
-    const core = new Array('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json');
+    const core = Array.of('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json');
     if (!core.includes(filename) && filename.endsWith('.js') && !DB.patches.includes(filename)) { DB.patches.push(filename); await pushDB(); }
     let sec = 25;
     log('Файл ' + filename + ' принят GitHub. Ждем сборку (' + sec + ' сек)...');
@@ -110,7 +110,7 @@ $('btnSplit').onclick = () => {
   const raw = $('rawText').value;
   if (!raw.trim()) return log('Вставь текст главы.');
   const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000);
-  $('chunksPreview').innerHTML = chunks.map((c, i) => `<div class="card-item"><b>Кусок ${i + 1}</b> (~${Math.round(c.length / 900)} мин / ${c.length} зн.)</div>`).join('');
+  $('chunksPreview').innerHTML = chunks.map((c, i) => '<div class="card-item"><b>Кусок ' + (i + 1) + '</b> (~' + Math.round(c.length / 900) + ' мин / ' + c.length + ' зн.)</div>').join('');
   log('Нарезано на ' + chunks.length + ' кусков.');
 };
 
@@ -132,7 +132,7 @@ $('btnPushDirectCode').onclick = async () => {
   autoDetectPatchName($('directCodeInput').value);
   const custom = $('customPatchName')?.value.trim();
   if (!custom) return alert('Впиши имя файла патча!');
-  if (new Array('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json').includes(custom)) return alert('Защита ядра: перезапись ' + custom + ' заблокирована!');
+  if (Array.of('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json').includes(custom)) return alert('Защита ядра: перезапись ' + custom + ' заблокирована!');
   const code = $('directCodeInput').value.trim();
   if (!code) return log('Поле кода пустое.');
   await pushFileToGitHub(CFG.app, custom, code);
