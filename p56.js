@@ -1,4 +1,4 @@
-/* p56.js — Чистая сборка единого MP3 (проверено без обрывов) */
+/* p56.js — Сборка единого MP3 */
 (function () {
   if (window.__p56Applied) return;
   window.__p56Applied = true;
@@ -10,27 +10,27 @@
     const fence = String.fromCharCode(96, 96, 96);
     let clean = String(rawScript || '').split(fence).join('').replace(/^json\s*/i, '').trim();
     if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
-    const vMap = Object.fromEntries((DB.voices || []).map(v => [v.slot, v]));
-    const timeline = [];
+    const vMap = Object.fromEntries((DB.voices || new Array()).map(v => [v.slot, v]));
+    const timeline = new Array();
 
     for (const line of clean.split(/\n+/).map(l => l.trim()).filter(Boolean)) {
       if (/^<break/i.test(line)) continue;
       const m = line.match(/^\[СЛОТ:\s*(\w+)[^\]]*?\]\s*(.+)$/i);
-      const slot = m ? m[1].toUpperCase() : 'SET1';
+      const slot = m ? m.at(1).toUpperCase() : 'SET1';
       const whoM = line.match(/ГОВОРИТ:\s*([^|\]]+)/i);
-      const speaker = whoM ? whoM[1].trim() : slot;
-      const txt = m ? m[2].trim() : line.replace(/^\[[^\]]+\]\s*/, '').trim();
+      const speaker = whoM ? whoM.at(1).trim() : slot;
+      const txt = m ? m.at(2).trim() : line.replace(/^\[[^\]]+\]\s*/, '').trim();
       if (!txt) continue;
 
       const cfg = vMap[slot] || vMap.SET1 || {};
       const voice = cfg.voice_id || 'Медведь Топтыгин';
       const dpM = line.match(/dP:\s*([+-]?\d+(?:\.\d+)?)/i);
       const dsM = line.match(/dS:\s*([+-]?\d+(?:\.\d+)?)/i);
-      const pitch = (Number(cfg.pitch || 0) + (dpM ? Number(dpM[1]) : 0)).toFixed(1);
-      const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM[1]) : 0))).toFixed(2);
+      const pitch = (Number(cfg.pitch || 0) + (dpM ? Number(dpM.at(1)) : 0)).toFixed(1);
+      const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM.at(1)) : 0))).toFixed(2);
       const roleKey = [voice, speaker, pitch, speed].join('|');
 
-      const prev = timeline[timeline.length - 1];
+      const prev = timeline.at(-1);
       if (prev && prev.roleKey === roleKey) prev.text += ' ' + txt;
       else timeline.push({ roleKey, slot, speaker, voice, pitch, speed, text: txt });
     }
@@ -47,18 +47,18 @@
 
   function sliceMp3(mp3Buf, audioBuf, count) {
     let raw = new Uint8Array(mp3Buf);
-    if (raw.length > 10 && raw[0] === 0x49 && raw[1] === 0x44 && raw[2] === 0x33) {
-      const sz = ((raw[6] & 0x7F) << 21) | ((raw[7] & 0x7F) << 14) | ((raw[8] & 0x7F) << 7) | (raw[9] & 0x7F);
+    if (raw.length > 10 && raw.at(0) === 0x49 && raw.at(1) === 0x44 && raw.at(2) === 0x33) {
+      const sz = ((raw.at(6) & 0x7F) << 21) | ((raw.at(7) & 0x7F) << 14) | ((raw.at(8) & 0x7F) << 7) | (raw.at(9) & 0x7F);
       raw = raw.subarray(Math.min(raw.length, 10 + sz));
     }
-    if (count <= 1) return [raw];
-    const ch = audioBuf.getChannelData(0), minS = Math.floor(audioBuf.sampleRate * 1.1), sil = [];
+    if (count <= 1) return Array.of(raw);
+    const ch = audioBuf.getChannelData(0), minS = Math.floor(audioBuf.sampleRate * 1.1), sil = new Array();
     for (let i = 0, st = -1; i < ch.length; i += 64) {
       if (Math.abs(ch[i]) < 0.008) { if (st < 0) st = i; }
       else { if (st >= 0 && i - st >= minS) sil.push({ r: ((st + i) / 2) / ch.length, l: i - st }); st = -1; }
     }
     const ratios = sil.sort((a, b) => b.l - a.l).slice(0, count - 1).map(s => s.r).sort((a, b) => a - b);
-    const parts = [];
+    const parts = new Array();
     let prev = 0;
     for (const r of ratios) {
       let cut = Math.max(0, Math.min(raw.length - 4, Math.floor(raw.length * r)));
@@ -99,13 +99,13 @@
     const timeline = parseRoleTimeline(ck.script, isSample);
     const map = new Map();
     timeline.forEach((it, idx) => {
-      if (!map.has(it.roleKey)) map.set(it.roleKey, { speaker: it.speaker, voice: it.voice, pitch: it.pitch, speed: it.speed, items: [] });
+      if (!map.has(it.roleKey)) map.set(it.roleKey, { speaker: it.speaker, voice: it.voice, pitch: it.pitch, speed: it.speed, items: new Array() });
       map.get(it.roleKey).items.push({ idx, text: it.text });
     });
-    const roles = [...map.values()];
+    const roles = Array.from(map.values());
     if (!confirm('Оптовый MP3 (' + roles.length + ' запросов)?')) return;
 
-    const bufs = [], box = $('audioResult');
+    const bufs = new Array(), box = $('audioResult');
     for (let r = 0; r < roles.length; r++) {
       box.innerHTML = '📦 Запись ' + (r + 1) + '/' + roles.length + ': <b>' + roles[r].speaker + '</b>...';
       try { bufs.push(await fetchRole(roles[r], tok, mail, box)); }
