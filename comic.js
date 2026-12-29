@@ -26,7 +26,7 @@ async function gh(repo, path, method = 'GET', body = null) {
 
 async function loadMicroPatches() {
   const KEEP = new Set([
-    'p01.js', 'p04.js', 'p08.js', 'p09.js',
+    'p01.js', 'p04.js', 'p07.js', 'p08.js', 'p09.js',
     'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js',
     'p28.js', 'p29.js', 'p30.js', 'p31.js',
     'p41.js', 'p42.js', 'p43.js',
@@ -54,7 +54,17 @@ async function pullDB() {
     if (!DB.heroes) DB.heroes = [];
     if (!DB.voices) DB.voices = [];
     if (!DB.patches) DB.patches = [];
-    $('statusBadge').textContent = 'v2.0 (Модулей: 24)';
+
+    const fixLabels = {
+      GG1: 'ГГ 1 (Николай)',
+      GG2: 'ГГ 2 (Наталья)',
+      SET1: 'Автор (Рассказчик)',
+      SET2: 'Мужские (втор.)',
+      SET3: 'Женские (втор.)'
+    };
+    DB.voices.forEach(v => { if (fixLabels[v.slot]) v.label = fixLabels[v.slot]; });
+
+    $('statusBadge').textContent = 'v2.0 (Модулей: 25)';
     if (window.renderTunnelUI) renderTunnelUI();
     if (window.renderAudioUI) renderAudioUI();
     await loadMicroPatches();
