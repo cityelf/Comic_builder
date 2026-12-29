@@ -82,11 +82,11 @@
   <div id="log">Готов к работе.</div>
   <script>
     const t = Date.now();
-    ['comic.js', 'tunnel.js', 'audio.js'].forEach(f => { const s = document.createElement('script'); s.src = f + '?t=' + t; document.body.appendChild(s); });
+    Array.of('comic.js', 'tunnel.js', 'audio.js').forEach(f => { const s = document.createElement('script'); s.src = f + '?t=' + t; document.body.appendChild(s); });
     setInterval(() => {
       const b = document.getElementById('voicesBox');
       if (!b || !window.DB || !DB.voices) return;
-      const list = [
+      const list = Array.of(
         { slot: 'GG1', label: 'ГГ 1 (Николай)', voice_id: 'Николай Эльф clone', speed: 1.05, pitch: -1 },
         { slot: 'GG2', label: 'ГГ 2 (Наталья)', voice_id: 'Наталья clone', speed: 0.95, pitch: 0.3 },
         { slot: 'SET1', label: 'Автор (Рассказчик)', voice_id: 'Медведь Топтыгин', speed: 1.05, pitch: -1 },
@@ -94,7 +94,7 @@
         { slot: 'SET3', label: 'Женские (нейтральные)', voice_id: 'Дарья', speed: 1.1, pitch: 0 },
         { slot: 'SET4', label: 'Мужские (жёсткие)', voice_id: 'Ollie RU', speed: 1.1, pitch: 0 },
         { slot: 'SET5', label: 'Женские (интимные)', voice_id: '18+ Анжела', speed: 1.0, pitch: 0 }
-      ];
+      );
       let dirty = false;
       list.forEach(p => {
         const ex = DB.voices.find(v => v.slot === p.slot);
@@ -105,8 +105,14 @@
       if (b.querySelectorAll('input').length < 21) {
         b.innerHTML = list.map(p => {
           const v = DB.voices.find(x => x.slot === p.slot) || p, i = DB.voices.indexOf(v);
-          return '<div style="display:grid;grid-template-columns:76px 1fr 48px 44px 32px;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted)">' + p.label + '</div></div><input value="' + v.voice_id + '" onchange="DB.voices[' + i + '].voice_id=this.value.trim();pushDB()" style="padding:5px"><input type="number" step="0.05" value="' + v.speed + '" onchange="DB.voices[' + i + '].speed=Number(this.value);pushDB()" style="padding:5px 2px"><input type="number" step="0.5" value="' + v.pitch + '" onchange="DB.voices[' + i + '].pitch=Number(this.value);pushDB()" style="padding:5px 2px"><button type="button" class="sec" onclick="testSingleVoice(' + i + ')" style="min-width:auto;padding:5px">▶</button></div>';
+          return '<div style="display:grid;grid-template-columns:76px 1fr 48px 44px 32px;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted)">' + p.label + '</div></div><input value="' + v.voice_id + '" data-i="' + i + '" data-f="voice_id" style="padding:5px"><input type="number" step="0.05" value="' + v.speed + '" data-i="' + i + '" data-f="speed" style="padding:5px 2px"><input type="number" step="0.5" value="' + v.pitch + '" data-i="' + i + '" data-f="pitch" style="padding:5px 2px"><button type="button" class="sec" onclick="testSingleVoice(' + i + ')" style="min-width:auto;padding:5px">▶</button></div>';
         }).join('');
+        b.querySelectorAll('input').forEach(inp => {
+          inp.onchange = () => {
+            const it = DB.voices.at(Number(inp.dataset.i));
+            if (it) { it[inp.dataset.f] = inp.type === 'number' ? Number(inp.value) : inp.value.trim(); if (window.pushDB) pushDB(); }
+          };
+        });
       }
     }, 1000);
   </script>
