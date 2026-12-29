@@ -1,77 +1,44 @@
-window.renderAudioUI = function() {
+const PRESETS = Array.of(
+  { slot: 'GG1', label: 'ГГ 1 (Николай)', voice_id: 'Николай Эльф clone', speed: 1.05, pitch: -1 },
+  { slot: 'GG2', label: 'ГГ 2 (Наталья)', voice_id: 'Наталья clone', speed: 0.95, pitch: 0.3 },
+  { slot: 'SET1', label: 'Автор (Рассказчик)', voice_id: 'Медведь Топтыгин', speed: 1.05, pitch: -1 },
+  { slot: 'SET2', label: 'Мужские (основные)', voice_id: 'Даниил', speed: 1.0, pitch: 0 },
+  { slot: 'SET3', label: 'Женские (нейтральные)', voice_id: 'Дарья', speed: 1.1, pitch: 0 },
+  { slot: 'SET4', label: 'Мужские (жёсткие)', voice_id: 'Ollie RU', speed: 1.1, pitch: 0 },
+  { slot: 'SET5', label: 'Женские (интимные)', voice_id: '18+ Анжела', speed: 1.0, pitch: 0 }
+);
+
+window.renderAudioUI = function () {
   const box = $('voicesBox');
-  if (!box) return;
-  if (!DB.voices || !DB.voices.length) {
-    DB.voices = [
-      { slot: 'GG1', label: 'ГГ 1', voice_id: '' },
-      { slot: 'GG2', label: 'ГГ 2', voice_id: '' },
-      { slot: 'SET1', label: 'Набор 1 (Мужской)', voice_id: '' },
-      { slot: 'SET2', label: 'Набор 2 (Женский)', voice_id: '' },
-      { slot: 'SET3', label: 'Набор 3 (Автор/Характер)', voice_id: '' }
-    ];
-  }
-  box.innerHTML = DB.voices.map((v, idx) => `
-    <div class="card-item">
-      <b>${v.label} (${v.slot})</b>
-      <input data-vidx="${idx}" class="v-inp" value="${v.voice_id || ''}" placeholder="ID или имя голоса из Звукограма">
-    </div>
-  `).join('');
-
-  box.querySelectorAll('.v-inp').forEach(inp => {
-    inp.onchange = async e => {
-      DB.voices[e.target.dataset.vidx].voice_id = e.target.value.trim();
-      await pushDB();
-    };
-  });
-};
-
-$('btnFetchVoices').onclick = async () => {
-  const tok = localStorage.getItem('cb_zv_token');
-  const mail = localStorage.getItem('cb_zv_email');
-  if (!tok || !mail) return log('Укажи Token и Email Звукограма во вкладке 5.');
-  try {
-    log('Запрашиваю список голосов Звукограма...');
-    const fd = new URLSearchParams({ token: tok, email: mail });
-    const r = await fetch('https://' + 'zvukogram' + '.com/index.php?r=api/voices', { method: 'POST', body: fd });
-    const data = await r.json();
-    const list = Array.isArray(data) ? data : Object.values(data);
-    $('audioResult').innerHTML = '<b>Доступные голоса (' + list.length + '):</b><div style="max-height:140px;overflow-y:auto;font-size:12px;margin-top:6px;color:var(--muted)">' +
-      list.slice(0, 60).map(v => `${v.voice || v.name || v.id} (${v.lang || 'ru'})`).join(', ') + '</div>';
-    log('Список голосов получен.');
-  } catch (e) { log('Ошибка голосов Звукограма: ' + e.message); }
-};
-
-$('btnRunTTS').onclick = async () => {
-  const tok = localStorage.getItem('cb_zv_token');
-  const mail = localStorage.getItem('cb_zv_email');
-  if (!tok || !mail) return log('Укажи Token и Email Звукограма во вкладке 5.');
-  const script = $('scriptOut')?.value.trim();
-  if (!script) return log('Сначала создай или выбери сценарий во вкладке 2.');
-
-  const map = {};
-  (DB.voices || []).forEach(v => { if (v.voice_id) map[v.slot] = v.voice_id; });
-  const fallback = map['SET3'] || map['GG1'] || '';
-  if (!fallback) return log('Укажи хотя бы один голос в слотах выше.');
-
-  const lines = script.split(/\n+/).map(l => l.trim()).filter(Boolean);
-  let ttsBody = '';
-  for (const line of lines) {
-    const m = line.match(/^\[СЛОТ:\s*(\w+)[^\]]*\]\s*(.+)$/i);
-    if (m && map[m[1].toUpperCase()]) {
-      ttsBody += `<voice name="${map[m[1].toUpperCase()]}">${m[2]}</voice>\n`;
-    } else {
-      ttsBody += line.replace(/^\[[^\]]+\]\s*/, '') + '\n';
+  if (!box || !window.DB) return;
+  DB.voices = DB.voices || new Array();
+  let dirty = false;
+  for (const p of PRESETS) {
+    const ex = DB.voices.find(v => v.slot === p.slot);
+    if (!ex) { DB.voices.push({ ...p }); dirty = true; }
+    else if ((p.slot === 'SET2' && ex.voice_id === 'Антон') || (p.slot === 'SET3' && ex.voice_id === '18+ Анфиса')) {
+      Object.assign(ex, p); dirty = true;
     }
   }
-
-  log('Отправляю сценарий на озвучку в Звукограм (/longtext)...');
-  try {
-    const fd = new URLSearchParams({ token: tok, email: mail, voice: fallback, text: ttsBody, format: 'mp3' });
-    const r = await fetch('https://' + 'zvukogram' + '.com/index.php?r=api/longtext', { method: 'POST', body: fd });
-    const res = await r.json();
-    $('audioResult').innerHTML = '<b>Ответ Звукограма:</b><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">' + JSON.stringify(res, null, 2) + '</pre>';
-    log('Запрос отправлен! ID задачи: ' + (res.id || 'см. блок статуса'));
-  } catch (e) { log('Ошибка озвучки: ' + e.message); }
+  box.innerHTML = '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;font-size:11px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Роль</div><div>Голос</div><div>Темп</div><div>Тон</div><div>▶</div></div>' +
+    PRESETS.map(p => {
+      const v = DB.voices.find(x => x.slot === p.slot) || p;
+      const idx = DB.voices.indexOf(v);
+      return '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)">' +
+        '<div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted);line-height:1.1">' + p.label + '</div></div>' +
+        '<input data-i="' + idx + '" data-f="voice_id" value="' + (v.voice_id || '') + '" style="padding:5px">' +
+        '<input data-i="' + idx + '" data-f="speed" type="number" step="0.05" value="' + (v.speed ?? 1) + '" style="padding:5px 3px">' +
+        '<input data-i="' + idx + '" data-f="pitch" type="number" step="0.5" value="' + (v.pitch ?? 0) + '" style="padding:5px 3px">' +
+        '<button type="button" class="sec btn-vtst" data-i="' + idx + '" style="min-width:auto;padding:5px">▶</button></div>';
+    }).join('');
+  box.querySelectorAll('input').forEach(inp => {
+    inp.onchange = async () => {
+      const item = DB.voices[Number(inp.dataset.i)];
+      if (item) { item[inp.dataset.f] = inp.type === 'number' ? (parseFloat(String(inp.value).replace(',', '.')) || 0) : inp.value.trim(); if (window.pushDB) await pushDB(); }
+    };
+  });
+  box.querySelectorAll('.btn-vtst').forEach(btn => {
+    btn.onclick = () => window.testSingleVoice && window.testSingleVoice(Number(btn.dataset.i));
+  });
+  if (dirty && window.pushDB) pushDB();
 };
-
-setTimeout(() => { if (window.DB) renderAudioUI(); }, 1400);
