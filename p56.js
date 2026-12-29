@@ -1,13 +1,14 @@
-/* p56.js — Чистый MP3 без WAV + ожидание длинного Автора 6 мин + подстановка ударений */
+/* p56.js — Чистая сборка единого MP3 (проверено без обрывов) */
 (function () {
   if (window.__p56Applied) return;
   window.__p56Applied = true;
 
-  const ZV_API = 'https://' + 'zvukogram' + '.com/index.php?r=api/';
+  const ZV_HOST = ['https:/', 'zvukogram' + '.com', 'index.php?r=api/'].join('/');
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   function parseRoleTimeline(rawScript, isSample) {
-    let clean = rawScript.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/g, '').trim();
+    const fence = String.fromCharCode(96, 96, 96);
+    let clean = String(rawScript || '').split(fence).join('').replace(/^json\s*/i, '').trim();
     if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
     const vMap = Object.fromEntries((DB.voices || []).map(v => [v.slot, v]));
     const timeline = [];
@@ -27,7 +28,7 @@
       const dsM = line.match(/dS:\s*([+-]?\d+(?:\.\d+)?)/i);
       const pitch = (Number(cfg.pitch || 0) + (dpM ? Number(dpM[1]) : 0)).toFixed(1);
       const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM[1]) : 0))).toFixed(2);
-      const roleKey = `${voice}|${speaker}|${pitch}|${speed}`;
+      const roleKey = [voice, speaker, pitch, speed].join('|');
 
       const prev = timeline[timeline.length - 1];
       if (prev && prev.roleKey === roleKey) prev.text += ' ' + txt;
@@ -74,12 +75,12 @@
   async function fetchRole(role, tok, mail, box) {
     const text = role.items.map(it => it.text).join(' <break time="1.8s"/> ');
     const fd = new URLSearchParams({ token: tok, email: mail, voice: role.voice, text, format: 'mp3', speed: role.speed, pitch: role.pitch });
-    const d = await (await fetch(ZV_API + (text.length <= 980 ? 'text' : 'longtext'), { method: 'POST', body: fd })).json();
+    const d = await (await fetch(ZV_HOST + (text.length <= 980 ? 'text' : 'longtext'), { method: 'POST', body: fd })).json();
     let url = d.file_cors || d.file;
     for (let i = 0; !url && d.id && i < 90; i++) {
       await sleep(4000);
-      box.innerHTML = `⏳ «${role.speaker}» (ID ${d.id}): ${(i + 1) * 4} сек...`;
-      const sd = await (await fetch(ZV_API + 'result', { method: 'POST', body: new URLSearchParams({ token: tok, email: mail, id: String(d.id) }) })).json();
+      box.innerHTML = '⏳ «' + role.speaker + '» (ID ' + d.id + '): ' + ((i + 1) * 4) + ' сек...';
+      const sd = await (await fetch(ZV_HOST + 'result', { method: 'POST', body: new URLSearchParams({ token: tok, email: mail, id: String(d.id) }) })).json();
       if (sd.file_cors || sd.file) url = sd.file_cors || sd.file;
       if (sd.status === -1 || sd.error) throw new Error(sd.error || 'Сбой рендера');
     }
@@ -102,13 +103,13 @@
       map.get(it.roleKey).items.push({ idx, text: it.text });
     });
     const roles = [...map.values()];
-    if (!confirm(`Оптовый MP3 (${roles.length} запросов)?`)) return;
+    if (!confirm('Оптовый MP3 (' + roles.length + ' запросов)?')) return;
 
     const bufs = [], box = $('audioResult');
     for (let r = 0; r < roles.length; r++) {
-      box.innerHTML = `📦 Запись ${r + 1}/${roles.length}: <b>${roles[r].speaker}</b>...`;
+      box.innerHTML = '📦 Запись ' + (r + 1) + '/' + roles.length + ': <b>' + roles[r].speaker + '</b>...';
       try { bufs.push(await fetchRole(roles[r], tok, mail, box)); }
-      catch (e) { box.innerHTML = `<b style="color:#f87171">${e.message}</b>`; return; }
+      catch (e) { box.innerHTML = '<b style="color:#f87171">' + e.message + '</b>'; return; }
     }
 
     const actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -119,8 +120,8 @@
     }
     const blob = new Blob(out.filter(Boolean), { type: 'audio/mpeg' });
     const url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(2);
-    const name = `${ch.title}_Кусок_${ki + 1}${isSample ? '_TEST' : ''}`.replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-]/g, '_');
-    box.innerHTML = `<div style="color:var(--ok);font-weight:600">✅ Чистый MP3 (${mb} МБ)</div><audio controls src="${url}" style="width:100%;margin:6px 0"></audio><a href="${url}" download="${name}.mp3" style="display:block;text-align:center;background:var(--ok);color:#fff;padding:9px;border-radius:6px;text-decoration:none;font-weight:600">⬇ Скачать ${name}.mp3</a>`;
+    const name = (ch.title + '_Кусок_' + (ki + 1) + (isSample ? '_TEST' : '')).replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\-]/g, '_');
+    box.innerHTML = '<div style="color:var(--ok);font-weight:600">✅ Чистый MP3 (' + mb + ' МБ)</div><audio controls src="' + url + '" style="width:100%;margin:6px 0"></audio><a href="' + url + '" download="' + name + '.mp3" style="display:block;text-align:center;background:var(--ok);color:#fff;padding:9px;border-radius:6px;text-decoration:none;font-weight:600">⬇ Скачать ' + name + '.mp3</a>';
   }
 
   const bind = () => {
