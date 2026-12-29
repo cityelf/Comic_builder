@@ -1,208 +1,111 @@
-document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
-  b.classList.add('active');
-  document.getElementById('tab-' + b.dataset.tab).classList.add('active');
-});
+/* p54.js — Фикс перехвата URLSearchParams + рабочий дозабор MP3 по ID + кнопка полного дампа */
+(function () {
+  if (window.__p54Applied) return;
+  window.__p54Applied = true;
 
-const CFG = { owner: 'cityelf', app: 'Comic_builder', data: 'Comic_data', dbFile: 'comic_db.json', story: 'Story_data' };
-let DB = { version: '2.0-plugin', config: { vsegpt_model: 'anthropic/claude-sonnet-4.6', chunk_chars: 9000 }, voices: [], heroes: [], chapters: [], patches: [] }, dbSha = null;
-const $ = id => document.getElementById(id);
-const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() + '] ' + m + '\n' + $('log').textContent; };
-const b64e = s => btoa(unescape(encodeURIComponent(s)));
-const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
+  const ZV_RESULT = 'https://' + 'zvukogram' + '.com/index.php?r=api/result';
+  let wakeLock = null, activeCalls = 0;
 
-async function gh(repo, path, method = 'GET', body = null) {
-  const tok = localStorage.getItem('cb_gh');
-  if (!tok) throw new Error('Нет GitHub Token');
-  const host = 'https://' + 'api.github' + '.com/repos/' + CFG.owner + '/' + repo + '/contents/' + path;
-  const r = await fetch(host, {
-    method,
-    headers: { 'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : null
+  async function lockScreen() {
+    try {
+      if ('wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (e) {}
+  }
+
+  async function unlockScreen() {
+    try { if (wakeLock && activeCalls <= 0) { await wakeLock.release(); wakeLock = null; } } catch (e) {}
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && activeCalls > 0) lockScreen();
   });
-  if (!r.ok) throw new Error('GH ' + r.status);
-  return r.json();
-}
 
-async function loadMicroPatches() {
-  const KEEP = new Set([
-    'p01.js', 'p04.js', 'p07.js', 'p08.js', 'p09.js',
-    'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js',
-    'p28.js', 'p29.js', 'p30.js', 'p31.js',
-    'p41.js', 'p42.js', 'p43.js',
-    'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
-  ]);
-  const list = (DB.patches || []).filter(p => KEEP.has(p));
-  const t = Date.now();
-  for (const pName of list) {
-    await new Promise(res => {
-      const s = document.createElement('script');
-      s.src = pName + '?t=' + t;
-      s.onload = res;
-      s.onerror = res;
-      document.body.appendChild(s);
+  function bodyToString(body) {
+    if (!body) return '';
+    if (typeof body === 'string') return body;
+    if (body instanceof URLSearchParams) return body.toString();
+    return '';
+  }
+
+  function saveTaskId(id, label) {
+    if (!id) return;
+    try {
+      const list = JSON.parse(localStorage.getItem('cb_zv_tasks') || '[]');
+      if (!list.some(x => String(x.id) === String(id))) {
+        list.unshift({ id: String(id), label: label || 'Задача', time: new Date().toLocaleTimeString() });
+        localStorage.setItem('cb_zv_tasks', JSON.stringify(list.slice(0, 30)));
+      }
+      renderSavedTasksBox();
+    } catch (e) {}
+  }
+
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (!/zvukogram\.com/i.test(url)) return origFetch(input, init);
+    activeCalls++; lockScreen();
+    try {
+      const resp = await origFetch(input, init);
+      resp.clone().text().then(txt => {
+        try {
+          const d = JSON.parse(txt);
+          if (d && d.id && /longtext|text/i.test(url)) {
+            const p = new URLSearchParams(bodyToString(init && init.body));
+            saveTaskId(d.id, p.get('voice') || 'TTS');
+          }
+        } catch (e) {}
+      }).catch(() => {});
+      return resp;
+    } finally {
+      activeCalls = Math.max(0, activeCalls - 1);
+      if (activeCalls === 0) unlockScreen();
+    }
+  };
+
+  function renderSavedTasksBox() {
+    const audioTab = document.getElementById('tab-audio');
+    if (!audioTab) return;
+    let box = document.getElementById('p54TasksBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'p54TasksBox';
+      box.className = 'card-item';
+      box.style.marginTop = '10px';
+      audioTab.appendChild(box);
+    }
+    const list = JSON.parse(localStorage.getItem('cb_zv_tasks') || '[]');
+    if (!list.length) return;
+    box.innerHTML = '<b>Сохранённые ID задач Звукограма (дозабор MP3):</b>' +
+      list.slice(0, 8).map(t => `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;gap:6px">
+          <span>[${t.time}] <b>${t.label}</b> — ID: <code>${t.id}</code></span>
+          <button type="button" data-tid="${t.id}" class="p54-check-btn" style="padding:4px 8px">Забрать MP3</button>
+        </div>
+      `).join('');
+
+    box.querySelectorAll('.p54-check-btn').forEach(btn => {
+      btn.onclick = async () => {
+        const tid = btn.dataset.tid;
+        const tok = localStorage.getItem('cb_zv_token'), mail = localStorage.getItem('cb_zv_email');
+        if (!tok || !mail) return alert('Нет Token или Email Звукограма');
+        btn.textContent = 'Проверка...';
+        try {
+          const fd = new URLSearchParams({ token: tok, email: mail, id: tid });
+          const r = await origFetch(ZV_RESULT, { method: 'POST', body: fd });
+          const res = await r.json();
+          const link = res.file_cors || res.file;
+          if (link) {
+            btn.outerHTML = `<a href="${link}" target="_blank" download="zvuk_${tid}.mp3" style="color:#4ade80;font-weight:bold">⬇ Скачать MP3</a>`;
+          } else {
+            btn.textContent = res.error ? 'Ошибка API' : 'Ещё готовится';
+          }
+        } catch (e) { btn.textContent = 'Сбой сети'; }
+      };
     });
   }
-  if (list.length) log('Загружено чистых модулей: ' + list.length);
-}
 
-async function pullDB() {
-  try {
-    const f = await gh(CFG.data, CFG.dbFile);
-    dbSha = f.sha; DB = JSON.parse(b64d(f.content));
-    if (!DB.chapters) DB.chapters = [];
-    if (!DB.heroes) DB.heroes = [];
-    if (!DB.voices) DB.voices = [];
-    if (!DB.patches) DB.patches = [];
-
-    const fixLabels = {
-      GG1: 'ГГ 1 (Николай)',
-      GG2: 'ГГ 2 (Наталья)',
-      SET1: 'Автор (Рассказчик)',
-      SET2: 'Мужские (втор.)',
-      SET3: 'Женские (втор.)'
-    };
-    DB.voices.forEach(v => { if (fixLabels[v.slot]) v.label = fixLabels[v.slot]; });
-
-    $('statusBadge').textContent = 'v2.0 (Модулей: 25)';
-    if (window.renderTunnelUI) renderTunnelUI();
-    if (window.renderAudioUI) renderAudioUI();
-    await loadMicroPatches();
-    log('БД загружена успешно.');
-  } catch (e) { log('Ошибка БД: ' + e.message); }
-}
-
-async function pushDB() {
-  try {
-    const body = { message: 'Sync DB v2.0', content: b64e(JSON.stringify(DB, null, 2)) };
-    if (dbSha) body.sha = dbSha;
-    const r = await gh(CFG.data, CFG.dbFile, 'PUT', body);
-    dbSha = r.content.sha;
-    log('БД сохранена в GitHub.');
-  } catch (e) { log('Ошибка записи БД: ' + e.message); }
-}
-
-async function pushFileToGitHub(repo, filename, content) {
-  try {
-    let sha = null;
-    try { sha = (await gh(repo, filename)).sha; } catch (_) {}
-    const body = { message: 'Patch ' + filename, content: b64e(content) };
-    if (sha) body.sha = sha;
-    await gh(repo, filename, 'PUT', body);
-
-    const coreFiles = ['comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json'];
-    if (!coreFiles.includes(filename) && filename.endsWith('.js')) {
-      if (!DB.patches) DB.patches = [];
-      if (!DB.patches.includes(filename)) {
-        DB.patches.push(filename);
-        await pushDB();
-      }
-    }
-
-    let sec = 25;
-    log('Файл ' + filename + ' принят GitHub. Ждем сборку (' + sec + ' сек)...');
-    const timer = setInterval(() => {
-      sec--;
-      if (sec > 0) { if (sec % 5 === 0) log('Перезагрузка через ' + sec + ' сек...'); }
-      else { clearInterval(timer); window.location.href = window.location.pathname + '?v=' + Date.now(); }
-    }, 1000);
-  } catch (e) { log('Ошибка отправки патча: ' + e.message); }
-}
-
-function injectMicroPatchInput() {
-  const sel = $('targetPatchFile');
-  if (!sel || $('customPatchName')) return;
-  const inp = document.createElement('input');
-  inp.id = 'customPatchName';
-  inp.placeholder = 'Или имя нового микро-патча (например: p61.js)';
-  inp.style.marginTop = '6px';
-  sel.parentNode.insertBefore(inp, sel.nextSibling);
-}
-
-function splitTextToChunks(text, limit = 9000) {
-  const paras = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
-  const chunks = []; let cur = '';
-  for (const p of paras) {
-    if ((cur + '\n' + p).length > limit && cur.length > 0) { chunks.push(cur.trim()); cur = p; }
-    else { cur += (cur ? '\n' : '') + p; }
-  }
-  if (cur.trim()) chunks.push(cur.trim());
-  return chunks;
-}
-
-$('btnSplit').onclick = () => {
-  const raw = $('rawText').value;
-  if (!raw.trim()) return log('Вставь текст главы.');
-  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000);
-  $('chunksPreview').innerHTML = chunks.map((c, i) => `<div class="card-item"><b>Кусок ${i + 1}</b> (~${Math.round(c.length / 900)} мин / ${c.length} зн.)</div>`).join('');
-  log('Нарезано на ' + chunks.length + ' кусков.');
-};
-
-$('btnSaveChap').onclick = async () => {
-  const title = $('chapTitle').value.trim() || ('Глава ' + (DB.chapters.length + 1));
-  const raw = $('rawText').value.trim();
-  if (!raw) return log('Текст главы пуст.');
-  const chunks = splitTextToChunks(raw, DB.config?.chunk_chars || 9000).map(t => ({ raw: t, script: '', status: 'черновик' }));
-  DB.chapters.push({ title, chunks });
-  if (window.renderTunnelUI) renderTunnelUI();
-  $('chapTitle').value = ''; $('rawText').value = ''; $('chunksPreview').innerHTML = '';
-  log('Глава «' + title + '» сохранена.');
-  await pushDB();
-};
-
-$('btnPasteClipboard').onclick = async () => {
-  try {
-    const text = await navigator.clipboard.readText();
-    if (!text) return log('Буфер пуст.');
-    $('directCodeInput').value = text;
-    log('Код вставлен из буфера (' + text.length + ' зн.).');
-  } catch (e) { log('Вставь долгим нажатием.'); }
-};
-
-$('btnPushDirectCode').onclick = async () => {
-  const custom = $('customPatchName')?.value.trim();
-  const fname = custom || $('targetPatchFile').value;
-  const code = $('directCodeInput').value.trim();
-  if (!code) return log('Поле кода пустое.');
-  await pushFileToGitHub(fname === CFG.dbFile ? CFG.data : CFG.app, fname, code);
-  $('directCodeInput').value = '';
-  if ($('customPatchName')) $('customPatchName').value = '';
-};
-
-$('btnSaveKeys').onclick = () => {
-  localStorage.setItem('cb_gh', $('cfgGhToken').value.trim());
-  localStorage.setItem('cb_vsegpt', $('cfgVseGpt').value.trim());
-  localStorage.setItem('cb_zv_token', $('cfgZvukToken').value.trim());
-  localStorage.setItem('cb_zv_email', $('cfgZvukEmail').value.trim());
-  log('Ключи сохранены.'); pullDB();
-};
-$('btnSyncPull').onclick = pullDB;
-$('btnSyncPush').onclick = pushDB;
-
-$('btnDownloadStruct').onclick = () => {
-  const txt = [
-    '=== ПАСПОРТ Comic_builder v2.0 ===',
-    'App: ' + CFG.owner + '/' + CFG.app + ' (index.html, comic.js, tunnel.js, audio.js)',
-    'Data: ' + CFG.owner + '/' + CFG.data + ' (comic_db.json) | Story: ' + CFG.story,
-    'Главы: ' + DB.chapters.length + ', Герои: ' + DB.heroes.length + ', Голоса: ' + DB.voices.length,
-    'Микро-патчи: ' + ((DB.patches || []).join(', ') || 'нет')
-  ].join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
-  a.download = 'Comic_builder_struct.txt'; a.click();
-};
-
-$('btnApplyPatch').onclick = async () => {
-  const file = $('patchFile').files[0];
-  if (!file) return log('Выбери файл.');
-  await pushFileToGitHub(file.name === CFG.dbFile ? CFG.data : CFG.app, file.name, await file.text());
-};
-
-window.onload = () => {
-  injectMicroPatchInput();
-  $('cfgGhToken').value = localStorage.getItem('cb_gh') || '';
-  $('cfgVseGpt').value = localStorage.getItem('cb_vsegpt') || '';
-  $('cfgZvukToken').value = localStorage.getItem('cb_zv_token') || '';
-  $('cfgZvukEmail').value = localStorage.getItem('cb_zv_email') || '';
-  if (localStorage.getItem('cb_gh')) pullDB();
-};
+  setTimeout(renderSavedTasksBox, 1500);
+})();
