@@ -109,14 +109,20 @@ async function pushFileToGitHub(repo, filename, content) {
   } catch (e) { log('Ошибка отправки патча: ' + e.message); }
 }
 
+function autoDetectPatchName(code) {
+  const m = String(code || '').match(/\/\*\s*(p\d+\.js)/i);
+  if (m && $('customPatchName')) $('customPatchName').value = m.at(1).toLowerCase();
+}
+
 function injectMicroPatchInput() {
   const sel = $('targetPatchFile');
   if (!sel || $('customPatchName')) return;
   const inp = document.createElement('input');
   inp.id = 'customPatchName';
-  inp.placeholder = 'Обязательно впиши имя патча (например: p54.js)';
+  inp.placeholder = 'Имя патча подставится само из кода (p56.js)';
   inp.style.marginTop = '6px';
   sel.parentNode.insertBefore(inp, sel.nextSibling);
+  $('directCodeInput')?.addEventListener('input', () => autoDetectPatchName($('directCodeInput').value));
 }
 
 function splitTextToChunks(text, limit = 9000) {
@@ -155,15 +161,17 @@ $('btnPasteClipboard').onclick = async () => {
     const text = await navigator.clipboard.readText();
     if (!text) return log('Буфер пуст.');
     $('directCodeInput').value = text;
+    autoDetectPatchName(text);
     log('Код вставлен из буфера (' + text.length + ' зн.).');
   } catch (e) { log('Вставь долгим нажатием.'); }
 };
 
 $('btnPushDirectCode').onclick = async () => {
+  autoDetectPatchName($('directCodeInput').value);
   const custom = $('customPatchName')?.value.trim();
-  if (!custom) return alert('Сначала впиши имя файла патча (например: p54.js) в поле выше!');
+  if (!custom) return alert('В коде не найдено имя патча (/* pXX.js */), впиши его вручную!');
   const coreFiles = new Array('comic.js', 'tunnel.js', 'audio.js', 'index.html', 'comic_db.json');
-  if (coreFiles.includes(custom)) return alert('Защита ядра: перезапись ' + custom + ' через быстрый патч заблокирована!');
+  if (coreFiles.includes(custom)) return alert('Защита ядра: перезапись ' + custom + ' заблокирована!');
   const code = $('directCodeInput').value.trim();
   if (!code) return log('Поле кода пустое.');
   await pushFileToGitHub(CFG.app, custom, code);
