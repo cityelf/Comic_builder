@@ -25,8 +25,10 @@ async function gh(repo, path, method = 'GET', body = null) {
 }
 
 function getActivePatchList() {
-  const KEEP = new Set(['p01.js', 'p04.js', 'p08.js', 'p09.js', 'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js', 'p28.js', 'p29.js', 'p30.js', 'p31.js', 'p41.js', 'p42.js', 'p43.js', 'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js']);
-  return (DB.patches || new Array()).filter(p => KEEP.has(p) || (/^p(\d+)\.js$/i.test(p) && Number(p.slice(1, -3)) >= 61));
+  const KEEP = new Set(['p01.js', 'p04.js', 'p08.js', 'p09.js', 'p17.js', 'p19.js', 'p20.js', 'p21.js', 'p22.js', 'p23.js', 'p28.js', 'p29.js', 'p30.js', 'p31.js', 'p41.js', 'p42.js', 'p43.js', 'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js', 'p61.js']);
+  const base = (DB.patches || new Array()).filter(p => KEEP.has(p) || (/^p(\d+)\.js$/i.test(p) && Number(p.slice(1, -3)) >= 61));
+  if (!base.includes('p61.js')) base.push('p61.js');
+  return base;
 }
 
 async function loadMicroPatches() {
@@ -34,7 +36,7 @@ async function loadMicroPatches() {
   for (const pName of list) {
     await new Promise(res => { const s = document.createElement('script'); s.src = pName + '?t=' + t; s.onload = res; s.onerror = res; document.body.appendChild(s); });
   }
-  if (list.length) log('Загружено чистых модулей: ' + list.length);
+  log('Загружено чистых модулей: ' + list.length);
 }
 
 async function pullDB() {
@@ -42,12 +44,10 @@ async function pullDB() {
     const f = await gh(CFG.data, CFG.dbFile);
     dbSha = f.sha; DB = JSON.parse(b64d(f.content));
     DB.chapters = DB.chapters || new Array(); DB.heroes = DB.heroes || new Array(); DB.voices = DB.voices || new Array(); DB.patches = DB.patches || new Array();
-    const fix = { GG1: 'ГГ 1 (Николай)', GG2: 'ГГ 2 (Наталья)', SET1: 'Автор (Рассказчик)', SET2: 'Мужские (основные)', SET3: 'Женские (нейтральные)', SET4: 'Мужские (жёсткие)', SET5: 'Женские (интимные)' };
-    DB.voices.forEach(v => { if (fix[v.slot]) v.label = fix[v.slot]; });
     $('statusBadge').textContent = 'v2.0 (Активно)';
     if (window.renderTunnelUI) renderTunnelUI();
-    if (window.renderAudioUI) renderAudioUI();
     await loadMicroPatches();
+    if (window.renderAudioUI) renderAudioUI();
     bindDumpButton();
     log('БД загружена успешно.');
   } catch (e) { log('Ошибка БД: ' + e.message); }
