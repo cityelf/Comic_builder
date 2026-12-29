@@ -1,4 +1,4 @@
-/* p56.js — Сборка единого MP3 (всегда через longtext для поддержки пауз break) */
+/* p56.js — Сборка единого MP3 по слотам [SET1/GG1/GG2/SET2/SET3] + обрезка QUESTIONS */
 (function () {
   if (window.__p56Applied) return;
   window.__p56Applied = true;
@@ -8,14 +8,14 @@
 
   function parseRoleTimeline(rawScript, isSample) {
     const fence = String.fromCharCode(96, 96, 96);
-    let clean = String(rawScript || '').split(fence).join('').replace(/^json\s*/i, '').trim();
+    let clean = String(rawScript || '').split('===QUESTIONS===')[0].split(fence).join('').replace(/^json\s*/i, '').trim();
     if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
     const vMap = Object.fromEntries((DB.voices || new Array()).map(v => [v.slot, v]));
     const timeline = new Array();
 
     for (const line of clean.split(/\n+/).map(l => l.trim()).filter(Boolean)) {
       if (/^<break/i.test(line)) continue;
-      const m = line.match(/^\[СЛОТ:\s*(\w+)[^\]]*?\]\s*(.+)$/i);
+      const m = line.match(/^\[(?:СЛОТ:\s*)?(GG1|GG2|SET1|SET2|SET3)\b[^\]]*?\]\s*(.+)$/i);
       const slot = m ? m.at(1).toUpperCase() : 'SET1';
       const whoM = line.match(/ГОВОРИТ:\s*([^|\]]+)/i);
       const speaker = whoM ? whoM.at(1).trim() : slot;
@@ -104,7 +104,7 @@
       map.get(it.roleKey).items.push({ idx, text: it.text });
     });
     const roles = Array.from(map.values());
-    if (!confirm('Оптовый MP3 (' + roles.length + ' запросов)?')) return;
+    if (!confirm('Оптовый MP3 (' + roles.length + ' ролей: ' + roles.map(r => r.speaker).join(', ') + ')?')) return;
 
     const bufs = new Array(), box = $('audioResult');
     for (let r = 0; r < roles.length; r++) {
