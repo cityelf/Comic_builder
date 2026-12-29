@@ -33,7 +33,7 @@
     const box = $('voicesBox');
     if (box) {
       box.innerHTML = '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;font-size:11px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Роль</div><div>Голос</div><div>Темп</div><div>Тон</div><div>▶</div></div>' +
-        PRESETS.map((p, idx) => {
+        PRESETS.map(p => {
           const v = DB.voices.find(x => x.slot === p.slot) || p;
           return '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)">' +
             '<div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted)">' + p.label + '</div></div>' +
