@@ -32,7 +32,11 @@ async function loadMicroPatches() {
     'p41.js', 'p42.js', 'p43.js',
     'p53.js', 'p54.js', 'p55.js', 'p56.js', 'p57.js', 'p58.js', 'p60.js'
   ]);
-  const list = (DB.patches || new Array()).filter(p => KEEP.has(p));
+  const list = (DB.patches || new Array()).filter(p => {
+    if (KEEP.has(p)) return true;
+    const m = String(p).match(/^p(\d+)\.js$/i);
+    return m && Number(m.at(1)) >= 61;
+  });
   const t = Date.now();
   for (const pName of list) {
     await new Promise(res => {
@@ -59,12 +63,14 @@ async function pullDB() {
       GG1: 'ГГ 1 (Николай)',
       GG2: 'ГГ 2 (Наталья)',
       SET1: 'Автор (Рассказчик)',
-      SET2: 'Мужские (втор.)',
-      SET3: 'Женские (втор.)'
+      SET2: 'Мужские (основные)',
+      SET3: 'Женские (нейтральные)',
+      SET4: 'Мужские (жёсткие)',
+      SET5: 'Женские (интимные)'
     };
     DB.voices.forEach(v => { if (fixLabels[v.slot]) v.label = fixLabels[v.slot]; });
 
-    $('statusBadge').textContent = 'v2.0 (Модулей: 25)';
+    $('statusBadge').textContent = 'v2.0 (Активно)';
     if (window.renderTunnelUI) renderTunnelUI();
     if (window.renderAudioUI) renderAudioUI();
     await loadMicroPatches();
@@ -119,7 +125,7 @@ function injectMicroPatchInput() {
   if (!sel || $('customPatchName')) return;
   const inp = document.createElement('input');
   inp.id = 'customPatchName';
-  inp.placeholder = 'Имя патча подставится само из кода (p56.js)';
+  inp.placeholder = 'Имя патча подставится само из кода (p61.js)';
   inp.style.marginTop = '6px';
   sel.parentNode.insertBefore(inp, sel.nextSibling);
   $('directCodeInput')?.addEventListener('input', () => autoDetectPatchName($('directCodeInput').value));
