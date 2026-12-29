@@ -1,4 +1,4 @@
-/* p56.js — Сборка единого MP3 */
+/* p56.js — Сборка единого MP3 + вывод реального ответа Звукограма */
 (function () {
   if (window.__p56Applied) return;
   window.__p56Applied = true;
@@ -76,6 +76,7 @@
     const text = role.items.map(it => it.text).join(' <break time="1.8s"/> ');
     const fd = new URLSearchParams({ token: tok, email: mail, voice: role.voice, text, format: 'mp3', speed: role.speed, pitch: role.pitch });
     const d = await (await fetch(ZV_HOST + (text.length <= 980 ? 'text' : 'longtext'), { method: 'POST', body: fd })).json();
+    if (d.error) throw new Error(role.speaker + ': ' + d.error);
     let url = d.file_cors || d.file;
     for (let i = 0; !url && d.id && i < 90; i++) {
       await sleep(4000);
@@ -84,7 +85,7 @@
       if (sd.file_cors || sd.file) url = sd.file_cors || sd.file;
       if (sd.status === -1 || sd.error) throw new Error(sd.error || 'Сбой рендера');
     }
-    if (!url) throw new Error('Таймаут для ' + role.speaker);
+    if (!url) throw new Error('Ответ для ' + role.speaker + ': ' + JSON.stringify(d).slice(0, 140));
     return await (await fetch(url)).arrayBuffer();
   }
 
