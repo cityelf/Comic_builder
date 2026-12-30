@@ -1,3 +1,4 @@
+<!-- index.html -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -28,7 +29,7 @@
   </style>
 </head>
 <body>
-  <h1><span>Comic_builder</span><span id="statusBadge" class="badge">v2.0</span></h1>
+  <h1><span>Comic_builder</span><span id="statusBadge" class="badge">v2.1.2</span></h1>
   <div class="tabs">
     <button class="tab active" data-tab="ingest">1. Текст / Куски</button>
     <button class="tab" data-tab="script">2. Сценарий / Туннель</button>
@@ -38,8 +39,8 @@
   </div>
   <div id="tab-ingest" class="panel active">
     <label>Название главы</label><input id="chapTitle" placeholder="Глава 1. Начало">
-    <label>Текст главы (нарезка по ~10 мин / 9000 зн.)</label><textarea id="rawText" placeholder="Вставь сюда текст книги..."></textarea>
-    <div class="row"><button class="sec" id="btnSplit">Нарезать по ~10 мин</button><button class="ok" id="btnSaveChap">Сохранить главу в БД</button></div>
+    <label>Текст главы (смысловая нарезка сцен)</label><textarea id="rawText" placeholder="Вставь сюда текст книги..."></textarea>
+    <div class="row"><button class="sec" id="btnSplit">Нарезать по сценам</button><button class="ok" id="btnSaveChap">Сохранить главу в БД</button></div>
     <div id="chunksPreview"></div>
   </div>
   <div id="tab-script" class="panel">
@@ -60,9 +61,10 @@
     <select id="heroSlot">
       <option value="GG1">ГГ 1 (Николай)</option><option value="GG2">ГГ 2 (Наталья)</option>
       <option value="SET1">SET1 (Автор)</option><option value="SET2">SET2 (Муж. основные)</option>
-      <option value="SET3">SET3 (Жен. нейтральные)</option><option value="SET4">SET4 (Муж. жёсткие)</option><option value="SET5">SET5 (Жен. интимные)</option>
+      <option value="SET3">SET3 (Жен. нейтральные)</option><option value="SET4">SET4 (Муж. жёсткие)</option>
+      <option value="SET5">SET5 (Жен. интимные)</option>
     </select>
-    <textarea id="heroBio" style="min-height:80px" placeholder="Характер, манера речи, поведение"></textarea>
+    <textarea id="heroBio" style="min-height:80px" placeholder="Характер, возраст, габариты, манера речи"></textarea>
     <div class="row"><button class="ok" id="btnAddHero">Сохранить героя</button><button class="sec" id="btnImportStory">Импорт из Story_data</button></div>
     <div id="heroesList"></div>
   </div>
@@ -83,38 +85,6 @@
   <script>
     const t = Date.now();
     Array.of('comic.js', 'tunnel.js', 'audio.js').forEach(f => { const s = document.createElement('script'); s.src = f + '?t=' + t; document.body.appendChild(s); });
-    setInterval(() => {
-      const b = document.getElementById('voicesBox');
-      if (!b || !window.DB || !DB.voices) return;
-      const list = Array.of(
-        { slot: 'GG1', label: 'ГГ 1 (Николай)', voice_id: 'Николай Эльф clone', speed: 1.05, pitch: -1 },
-        { slot: 'GG2', label: 'ГГ 2 (Наталья)', voice_id: 'Наталья clone', speed: 0.95, pitch: 0.3 },
-        { slot: 'SET1', label: 'Автор (Рассказчик)', voice_id: 'Медведь Топтыгин', speed: 1.05, pitch: -1 },
-        { slot: 'SET2', label: 'Мужские (основные)', voice_id: 'Даниил', speed: 1.0, pitch: 0 },
-        { slot: 'SET3', label: 'Женские (нейтральные)', voice_id: 'Дарья', speed: 1.1, pitch: 0 },
-        { slot: 'SET4', label: 'Мужские (жёсткие)', voice_id: 'Ollie RU', speed: 1.1, pitch: 0 },
-        { slot: 'SET5', label: 'Женские (интимные)', voice_id: '18+ Анжела', speed: 1.0, pitch: 0 }
-      );
-      let dirty = false;
-      list.forEach(p => {
-        const ex = DB.voices.find(v => v.slot === p.slot);
-        if (!ex) { DB.voices.push({ ...p }); dirty = true; }
-        else if ((p.slot === 'SET2' && ex.voice_id === 'Антон') || (p.slot === 'SET3' && ex.voice_id === '18+ Анфиса')) { Object.assign(ex, p); dirty = true; }
-      });
-      if (dirty && window.pushDB) pushDB();
-      if (b.querySelectorAll('input').length < 21) {
-        b.innerHTML = list.map(p => {
-          const v = DB.voices.find(x => x.slot === p.slot) || p, i = DB.voices.indexOf(v);
-          return '<div style="display:grid;grid-template-columns:76px 1fr 48px 44px 32px;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)"><div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted)">' + p.label + '</div></div><input value="' + v.voice_id + '" data-i="' + i + '" data-f="voice_id" style="padding:5px"><input type="number" step="0.05" value="' + v.speed + '" data-i="' + i + '" data-f="speed" style="padding:5px 2px"><input type="number" step="0.5" value="' + v.pitch + '" data-i="' + i + '" data-f="pitch" style="padding:5px 2px"><button type="button" class="sec" onclick="testSingleVoice(' + i + ')" style="min-width:auto;padding:5px">▶</button></div>';
-        }).join('');
-        b.querySelectorAll('input').forEach(inp => {
-          inp.onchange = () => {
-            const it = DB.voices.at(Number(inp.dataset.i));
-            if (it) { it[inp.dataset.f] = inp.type === 'number' ? Number(inp.value) : inp.value.trim(); if (window.pushDB) pushDB(); }
-          };
-        });
-      }
-    }, 1000);
   </script>
 </body>
 </html>
