@@ -1,125 +1,67 @@
-window.renderTunnelUI = function() {
+/* tunnel.js */
+window.renderTunnelUI = function () {
   const sel = $('selChunk');
   if (sel) {
     const prev = sel.value;
     sel.innerHTML = '';
-    DB.chapters.forEach((ch, ci) => {
-      ch.chunks.forEach((ck, ki) => {
+    (DB.chapters || new Array()).forEach((ch, ci) => {
+      (ch.chunks || new Array()).forEach((ck, ki) => {
         const opt = document.createElement('option');
         opt.value = ci + ':' + ki;
-        opt.textContent = ch.title + ' — Кусок ' + (ki + 1) + '/' + ch.chunks.length + ' [' + (ck.status || 'черновик') + ']';
+        opt.textContent = ch.title + ' — Сцена ' + (ki + 1) + '/' + ch.chunks.length + ' [' + (ck.status || 'черновик') + ']';
         sel.appendChild(opt);
       });
     });
     if (prev) sel.value = prev;
-    loadChunkToEditor();
+    if (sel.value && $('scriptOut')) {
+      const [ci, ki] = sel.value.split(':').map(Number);
+      const ck = DB.chapters[ci]?.chunks[ki];
+      if (ck) $('scriptOut').value = ck.script || ck.raw || '';
+    }
   }
-
-  const hList = $('heroesList'), sBox = $('sceneHeroesBox');
-  if (!hList || !sBox) return;
-  hList.innerHTML = ''; sBox.innerHTML = '';
-  DB.heroes.forEach((h, i) => {
-    const card = document.createElement('div');
-    card.className = 'card-item';
-    card.innerHTML = `<b>${h.name}</b> <span class="badge">${h.slot}</span><div style="color:var(--muted);font-size:12px;margin-top:4px">${h.bio || ''}</div>`;
+  const sBox = $('sceneHeroesBox');
+  if (sBox) {
+    sBox.innerHTML = (DB.heroes || new Array()).map((h, i) =>
+      '<label style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;color:var(--txt)"><input type="checkbox" value="' + i + '" checked style="width:auto"> ' + h.name + '</label>'
+    ).join('');
+  }
+  const hList = $('heroesList');
+  if (!hList) return;
+  if (!$('heroesToolsBar')) {
+    const tools = document.createElement('div');
+    tools.id = 'heroesToolsBar'; tools.className = 'card-item'; tools.style.marginTop = '10px';
+    tools.innerHTML = '<input id="heroSearchInp" placeholder="🔍 Поиск героя..."><div class="row" style="margin-top:6px"><select id="mergeFromSel" style="flex:1"></select><select id="mergeToSel" style="flex:1"></select><button id="btnMergeHeroes" class="warn" style="flex:0;min-width:105px">Слить</button></div>';
+    hList.parentNode.insertBefore(tools, hList);
+    $('heroSearchInp').oninput = () => drawHeroes();
+    $('btnMergeHeroes').onclick = async () => {
+      const iF = $('mergeFromSel').value, iT = $('mergeToSel').value;
+      if (iF === '' || iT === '' || iF === iT) return log('Выбери двух разных.');
+      const hF = DB.heroes[Number(iF)], hT = DB.heroes[Number(iT)];
+      if (hF.quote && !hT.quote) hT.quote = hF.quote;
+      if (hF.bio) hT.bio = (hT.bio ? hT.bio + '; ' : '') + hF.bio;
+      (DB.chapters || new Array()).forEach(ch => (ch.chunks || new Array()).forEach(ck => { if (ck.script) ck.script = ck.script.split('ГОВОРИТ: ' + hF.name).join('ГОВОРИТ: ' + hT.name); }));
+      DB.heroes.splice(Number(iF), 1); renderTunnelUI(); await pushDB();
+      log('Объединено: «' + hF.name + '» -> «' + hT.name + '»');
+    };
+  }
+  const opts = '<option value="">-- Выбрать --</option>' + (DB.heroes || new Array()).map((h, i) => '<option value="' + i + '">' + h.name + ' (' + h.slot + ')</option>').join('');
+  if ($('mergeFromSel')) $('mergeFromSel').innerHTML = opts;
+  if ($('mergeToSel')) $('mergeToSel').innerHTML = opts;
+  drawHeroes();
+};
+function drawHeroes() {
+  const hList = $('heroesList'); if (!hList) return;
+  const q = ($('heroSearchInp')?.value || '').toLowerCase().trim();
+  hList.innerHTML = '';
+  (DB.heroes || new Array()).forEach((h, i) => {
+    if (q && !(h.name + ' ' + (h.bio || '') + ' ' + (h.quote || '')).toLowerCase().includes(q)) return;
+    const card = document.createElement('div'); card.className = 'card-item';
+    card.innerHTML = '<div style="display:flex;justify-content:space-between"><b>' + h.name + ' <span class="badge">' + h.slot + '</span></b><button class="sec" style="flex:0;min-width:auto;padding:2px 8px;color:#f87171" onclick="delHero(' + i + ')">×</button></div>' +
+      (h.quote ? '<div style="font-size:11px;color:#a5f3fc;margin-top:4px;font-style:italic">«' + h.quote + '»</div>' : '') +
+      '<div style="color:var(--muted);font-size:12px;margin-top:3px">' + (h.bio || '') + '</div>' +
+      '<div class="row" style="margin-top:6px"><label style="margin:0;flex:1">Тон (dP):<input value="' + (h.dp ?? 0) + '" onchange="updHeroProp(' + i + ',\'dp\',this.value)" style="padding:4px"></label><label style="margin:0;flex:1">Темп (dS):<input value="' + (h.ds ?? 0) + '" onchange="updHeroProp(' + i + ',\'ds\',this.value)" style="padding:4px"></label></div>';
     hList.appendChild(card);
-
-    const lbl = document.createElement('label');
-    lbl.style.cssText = 'display:inline-flex;align-items:center;gap:4px;margin-right:8px;color:var(--txt)';
-    lbl.innerHTML = `<input type="checkbox" value="${i}" checked style="width:auto"> ${h.name}`;
-    sBox.appendChild(lbl);
   });
-};
-
-function loadChunkToEditor() {
-  const val = $('selChunk')?.value;
-  if (!val) return;
-  const [ci, ki] = val.split(':').map(Number);
-  const ck = DB.chapters[ci]?.chunks[ki];
-  if (ck && $('scriptOut')) $('scriptOut').value = ck.script || ck.raw || '';
 }
-
-$('selChunk').onchange = loadChunkToEditor;
-
-$('btnAddHero').onclick = async () => {
-  const name = $('heroName').value.trim();
-  if (!name) return log('Введи имя героя.');
-  const idx = DB.heroes.findIndex(h => h.name.toLowerCase() === name.toLowerCase());
-  const item = { name, slot: $('heroSlot').value, bio: $('heroBio').value.trim() };
-  if (idx >= 0) DB.heroes[idx] = item; else DB.heroes.push(item);
-  $('heroName').value = ''; $('heroBio').value = '';
-  renderTunnelUI();
-  log('Герой «' + name + '» сохранен.');
-  await pushDB();
-};
-
-$('btnImportStory').onclick = async () => {
-  try {
-    log('Читаю Story_data...');
-    const files = await gh(CFG.story, '');
-    const jFile = files.find(f => f.name.endsWith('.json'));
-    if (!jFile) return log('В Story_data нет JSON.');
-    const parsed = JSON.parse(b64d((await gh(CFG.story, jFile.name)).content));
-    const arr = Array.isArray(parsed) ? parsed : (parsed.heroes || parsed.characters || Object.values(parsed));
-    let added = 0;
-    arr.forEach(item => {
-      if (!item || typeof item !== 'object') return;
-      const name = item.name || item.title || item.id;
-      if (name && !DB.heroes.some(h => h.name === name)) {
-        DB.heroes.push({ name, slot: 'SET1', bio: item.bio || item.description || item.prompt || JSON.stringify(item).slice(0, 200) });
-        added++;
-      }
-    });
-    renderTunnelUI();
-    log('Импортировано героев: ' + added);
-    if (added > 0) await pushDB();
-  } catch (e) { log('Ошибка импорта: ' + e.message); }
-};
-
-$('btnGenScript').onclick = async () => {
-  const vKey = localStorage.getItem('cb_vsegpt');
-  if (!vKey) return log('Укажи ключ VseGPT во вкладке 5.');
-  const val = $('selChunk').value;
-  if (!val) return log('Нет выбранного куска.');
-  const [ci, ki] = val.split(':').map(Number);
-  const ck = DB.chapters[ci].chunks[ki];
-
-  const active = [...$('sceneHeroesBox').querySelectorAll('input:checked')].map(el => DB.heroes[Number(el.value)]);
-  const hCtx = active.map(h => `- ${h.name} [Слот: ${h.slot}]: ${h.bio}`).join('\n');
-  const note = $('tunnelNote').value.trim();
-
-  const sys = `Ты редактор аудиоспектакля. Преобразуй фрагмент книги в чистый сценарий для озвучки:
-1. Исправь все опечатки и пунктуацию.
-2. Повествование автора (слот SET3) и каждую реплику оформи построчно в едином формате:
-[СЛОТ: GG1|GG2|SET1|SET2|SET3 | ГОВОРИТ: Имя | ЭМОЦИЯ: тон] Текст
-3. Учитывай поведение выбранных героев:
-${hCtx || 'Профили не выбраны, распредели роли между GG1, GG2, SET1, SET2, SET3.'}
-4. Сохраняй сюжет полностью без сокращений. ${note ? 'Указание: ' + note : ''}`;
-
-  log('Туннель ВсеГПТ: собираю сценарий...');
-  try {
-    const r = await fetch('https://' + 'api.vsegpt' + '.ru/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + vKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: DB.config?.vsegpt_model || 'openai/gpt-4o-mini', messages: [{ role: 'system', content: sys }, { role: 'user', content: ck.raw }] })
-    });
-    const out = (await r.json()).choices?.[0]?.message?.content;
-    if (!out) throw new Error('Пустой ответ API');
-    ck.script = out; ck.status = 'сценарий';
-    $('scriptOut').value = out;
-    renderTunnelUI();
-    log('Сценарий готов! Проверь и нажми «Сохранить правки».');
-  } catch (e) { log('Ошибка ВсеГПТ: ' + e.message); }
-};
-
-$('btnSaveScript').onclick = async () => {
-  const val = $('selChunk').value;
-  if (!val) return;
-  const [ci, ki] = val.split(':').map(Number);
-  DB.chapters[ci].chunks[ki].script = $('scriptOut').value;
-  DB.chapters[ci].chunks[ki].status = 'сценарий';
-  renderTunnelUI();
-  await pushDB();
-};
-
-setTimeout(() => { if (window.DB) renderTunnelUI(); }, 1200);
+window.updHeroProp = async (i, k, v) => { DB.heroes[i][k] = parseFloat(String(v).replace(',', '.')) || 0; await pushDB(); };
+window.delHero = async i => { DB.heroes.splice(i, 1); renderTunnelUI(); await pushDB(); };
