@@ -171,3 +171,93 @@
     return await (await fetch(url)).arrayBuffer();
   };
 })();
+/* audio.js +APPEND */
+(function () {
+  function sliceBatch(audioBuf, items) {
+    const ch = audioBuf.getChannelData(0), sr = audioBuf.sampleRate, count = items.length;
+    const minSil = Math.floor(sr * 1.15), sils = new Array();
+    for (let i = 0, st = -1; i < ch.length; i += 64) {
+      if (Math.abs(ch[i]) < 0.008) { if (st < 0) st = i; }
+      else { if (st >= 0 && (i - st) >= minSil) sils.push({ mid: Math.floor((st + i) / 2), len: i - st }); st = -1; }
+    }
+    const cuts = sils.sort((a, b) => b.len - a.len).slice(0, Math.max(0, count - 1)).map(x => x.mid).sort((a, b) => a - b);
+    const bounds = Array.of(0, ...cuts, ch.length);
+    return items.map((it, j) => window.__trimSpeech(ch, sr, bounds.at(j), bounds.at(j + 1), it.gain));
+  }
+  function showPreflight(isTest) {
+    const val = $('selAudioScript')?.value || $('selChunk')?.value; if (!val) return log('Выбери сцену.');
+    const [ci, ki] = val.split(':').map(Number), ch = DB.chapters[ci], ck = ch?.chunks[ki];
+    if (!ck?.script?.trim()) return log('У сцены ещё нет сценария.');
+    const timeline = window.__parseTimeline(ck.script, isTest);
+    const roles = new Map();
+    timeline.forEach(it => { if (!roles.has(it.roleKey)) roles.set(it.roleKey, { speaker: it.speaker, slot: it.slot, voice: it.voice, batch: it.batch, chars: 0, lines: 0 }); const r = roles.get(it.roleKey); r.chars += it.text.length; r.lines++; });
+    const roleArr = Array.from(roles.values()), missing = roleArr.filter(r => !r.voice);
+    const totalChars = roleArr.reduce((s, r) => s + r.chars, 0);
+    $('preflightBox').innerHTML = '<div class="card-item" style="border-color:var(--acc)"><b>Предполётная проверка (' + roleArr.length + ' ролей, ' + totalChars + ' зн.):</b>' +
+      roleArr.map(r => '<div style="font-size:12px;margin-top:3px">• <b>' + r.speaker + '</b> [' + r.slot + '] → ' + (r.voice ? '<span style="color:var(--ok)">' + r.voice + '</span>' : '<span style="color:#f87171">НЕТ ГОЛОСА!</span>') + ' (' + r.lines + ' репл., ' + (r.batch ? 'пакет' : 'пофразово') + ')</div>').join('') +
+      (missing.length ? '<div style="color:#f87171;font-size:12px;margin-top:5px">⚠ Не все голоса подтянулись!</div>' : '') +
+      '<button type="button" class="ok" id="btnConfirmStartTTS" style="margin-top:8px">✅ Подтвердить и запустить запись</button></div>';
+    $('btnConfirmStartTTS').onclick = () => runBuild(ch, ki, timeline, roleArr);
+  }
+  async function runBuild(ch, ki, timeline, roleArr) {
+    const tok = localStorage.getItem('cb_zv_token'), mail = localStorage.getItem('cb_zv_email');
+    if (!tok || !mail) return log('Нет ключей Звукограма.');
+    await window.__ensureLame(); if (!window.lamejs) return log('Не загрузился MP3-кодировщик.');
+    const box = $('audioResult'); $('preflightBox').innerHTML = '';
+    await window.__setWake(true);
+    try {
+      const actx = new (window.AudioContext || window.webkitAudioContext)();
+      const out = new Array(timeline.length);
+      for (let rIdx = 0; rIdx < roleArr.length; rIdx++) {
+        const r = roleArr[rIdx];
+        const items = timeline.map((it, idx) => ({ it, idx })).filter(x => x.it.voice === r.voice && x.it.speaker === r.speaker);
+        box.innerHTML = '🎙 Этап [' + (rIdx + 1) + '/' + roleArr.length + ']: <b>' + r.speaker + '</b>...';
+        if (r.batch) {
+          const joined = items.map(x => x.it.text).join(' <break time="1.8s"/> ');
+          const ab = await window.__reqTts(r.voice, joined, items[0].it.speed, items[0].it.pitch, tok, mail, box, r.speaker);
+          const buf = await actx.decodeAudioData(ab.slice(0));
+          sliceBatch(buf, items.map(x => x.it)).forEach((seg, j) => { out[items[j].idx] = seg; });
+        } else {
+          for (let j = 0; j < items.length; j++) {
+            const cur = items[j].it;
+            box.innerHTML = '🎙 [' + (rIdx + 1) + '/' + roleArr.length + '] <b>' + r.speaker + '</b>: ' + (j + 1) + '/' + items.length + '...';
+            const ab = await window.__reqTts(r.voice, cur.text, cur.speed, cur.pitch, tok, mail, box, r.speaker + ' #' + (j + 1));
+            const buf = await actx.decodeAudioData(ab.slice(0)), chData = buf.getChannelData(0);
+            out[items[j].idx] = window.__trimSpeech(chData, buf.sampleRate, 0, chData.length, cur.gain);
+          }
+        }
+      }
+      box.innerHTML = '🎛 Нормализация пауз (0.25s / 0.9s) и сборка MP3...';
+      const segs = out.filter(Boolean), sr = segs.at(0)?.sr || 24000;
+      const gapDialog = new Float32Array(Math.floor(sr * 0.25)), gapScene = new Float32Array(Math.floor(sr * 0.90)), parts = new Array();
+      for (let i = 0; i < segs.length; i++) {
+        parts.push(segs.at(i).pcm);
+        if (i < segs.length - 1) {
+          const c = timeline.at(i), n = timeline.at(i + 1);
+          parts.push((c.speaker !== n.speaker && (c.slot === 'SET1' || n.slot === 'SET4' || n.slot === 'SET5')) ? gapScene : gapDialog);
+        }
+      }
+      const total = parts.reduce((a, p) => a + p.length, 0), merged = new Float32Array(total);
+      for (let i = 0, pos = 0; i < parts.length; i++) { merged.set(parts.at(i), pos); pos += parts.at(i).length; }
+      const enc = new lamejs.Mp3Encoder(1, sr, 128), mp3 = new Array();
+      for (let i = 0; i < merged.length; i += 1152) {
+        const sl = new Int16Array(Math.min(1152, merged.length - i));
+        for (let j = 0; j < sl.length; j++) { const v = merged[i + j]; sl[j] = v < 0 ? v * 0x8000 : v * 0x7FFF; }
+        const b = enc.encodeBuffer(sl); if (b.length) mp3.push(b);
+      }
+      const end = enc.flush(); if (end.length) mp3.push(end);
+      const blob = new Blob(mp3, { type: 'audio/mpeg' }), url = URL.createObjectURL(blob), mb = (blob.size / 1048576).toFixed(2);
+      const name = (ch.title + '_Сцена_' + (ki + 1)).replace(/[^a-zA-Zа-яА-ЯёЁ0-9_-]/g, '_');
+      box.innerHTML = '<div style="color:var(--ok);font-weight:600">✅ Готов чистый MP3 (' + mb + ' МБ)</div><audio controls src="' + url + '" style="width:100%;margin:6px 0"></audio><a href="' + url + '" download="' + name + '.mp3" style="display:block;text-align:center;background:var(--ok);color:#fff;padding:9px;border-radius:6px;text-decoration:none;font-weight:600">⬇ Скачать ' + name + '.mp3</a>';
+      if (window.updateBalances) window.updateBalances();
+    } catch (e) { box.innerHTML = '<b style="color:#f87171">Ошибка: ' + e.message + '</b>'; }
+    finally { await window.__setWake(false); }
+  }
+  const origRender = window.renderAudioUI;
+  window.renderAudioUI = function () {
+    if (origRender) origRender();
+    if ($('btnTest1Min')) $('btnTest1Min').onclick = () => showPreflight(true);
+    if ($('btnBuildMp3')) $('btnBuildMp3').onclick = () => showPreflight(false);
+  };
+  setTimeout(window.renderAudioUI, 900);
+})();
