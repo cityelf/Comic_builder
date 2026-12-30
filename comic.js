@@ -78,3 +78,45 @@ window.onload = () => {
   $('cfgZvukToken').value = localStorage.getItem('cb_zv_token') || ''; $('cfgZvukEmail').value = localStorage.getItem('cb_zv_email') || '';
   if (localStorage.getItem('cb_gh')) pullDB();
 };
+/* comic.js +APPEND */
+(function initCoreFeatures() {
+  const h1 = document.querySelector('h1');
+  if (h1 && !$('balBar')) {
+    const bar = document.createElement('div'); bar.id = 'balBar';
+    bar.style.cssText = 'display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:12px;background:#181b22;border:1px solid #2a2f3a;padding:6px 10px;border-radius:8px;';
+    bar.innerHTML = '<span id="balVse" style="flex:1;color:#a5f3fc">ВсеГПТ: ...</span><span id="balZvuk" style="flex:1;color:#6ee7b7">Звукограм: ...</span><button id="btnRefBal" class="sec" style="min-width:auto;padding:4px 8px;flex:0">↻</button>';
+    h1.parentNode.insertBefore(bar, h1.nextSibling);
+    window.updateBalances = async () => {
+      const vk = localStorage.getItem('cb_vsegpt'), zt = localStorage.getItem('cb_zv_token'), zm = localStorage.getItem('cb_zv_email');
+      if (vk) try { const d = await (await fetch(Array.of('https:/', 'api.vsegpt' + '.ru', 'v1', 'balance').join('/'), { headers: { 'Authorization': 'Bearer ' + vk } })).json(); const r = d.data?.credits ?? d.credits ?? d.balance ?? ''; $('balVse').textContent = 'ВсеГПТ: ' + (typeof r === 'number' ? r.toFixed(2) + ' ₽' : r); } catch (_) { $('balVse').textContent = 'ВсеГПТ: ошибка'; }
+      if (zt && zm) try { const d = await (await fetch(Array.of('https:/', 'zvukogram' + '.com', 'index.php?r=api', 'balance').join('/'), { method: 'POST', body: new URLSearchParams({ token: zt, email: zm }) })).json(); $('balZvuk').textContent = 'Звукограм: ' + (d.balans ?? d.balance ?? '?') + ' ток.'; } catch (_) { $('balZvuk').textContent = 'Звукограм: ошибка'; }
+    };
+    $('btnRefBal').onclick = window.updateBalances; setTimeout(window.updateBalances, 600);
+  }
+  let scenes = null;
+  const fallback = (txt, lim = 10500) => { const o = new Array(); let c = ''; for (const p of String(txt || '').split(/\n+/).map(x => x.trim()).filter(Boolean)) { if ((c + '\n' + p).length > lim && c) { o.push(c.trim()); c = p; } else c += (c ? '\n' : '') + p; } if (c.trim()) o.push(c.trim()); return o; };
+  if ($('btnSplit')) $('btnSplit').onclick = async () => {
+    const raw = $('rawText').value.trim(), key = localStorage.getItem('cb_vsegpt'); if (!raw) return log('Вставь текст.');
+    if (raw.length <= 10500 || !key) { scenes = fallback(raw); $('chunksPreview').innerHTML = scenes.map((c, i) => '<div class="card-item"><b>Сцена ' + (i + 1) + '</b> (' + c.length + ' зн.)</div>').join(''); return; }
+    const b = $('btnSplit'), t0 = b.textContent; b.disabled = true; b.textContent = '⏳ Claude режет...';
+    try {
+      const sys = 'Раздели текст на сцены 7000-10500 зн. Вставь ===CUT=== между абзацами СТРОГО на смене локации, времени или после диалога. Не меняй текст.';
+      const d = await (await fetch(Array.of('https:/', 'api.vsegpt' + '.ru', 'v1', 'chat', 'completions').join('/'), { method: 'POST', headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'anthropic/claude-sonnet-4.6', temperature: 0.1, max_tokens: 16000, messages: Array.of({ role: 'system', content: sys }, { role: 'user', content: raw }) }) })).json();
+      const p = (d.choices?.at(0)?.message?.content || '').split('===CUT===').map(s => s.trim()).filter(Boolean);
+      scenes = p.length >= 2 ? p : fallback(raw);
+    } catch (_) { scenes = fallback(raw); }
+    $('chunksPreview').innerHTML = scenes.map((c, i) => '<div class="card-item"><b>Сцена ' + (i + 1) + '</b> (' + c.length + ' зн.)</div>').join('');
+    b.disabled = false; b.textContent = t0; log('Сцен: ' + scenes.length);
+  };
+  if ($('btnSaveChap')) $('btnSaveChap').onclick = async () => {
+    const title = $('chapTitle').value.trim() || ('Глава ' + (DB.chapters.length + 1)), raw = $('rawText').value.trim(); if (!raw) return log('Пусто.');
+    const list = (scenes && scenes.length) ? scenes : fallback(raw);
+    DB.chapters.push({ title, chunks: list.map(t => ({ raw: t, script: '', status: 'черновик' })) }); scenes = null;
+    if (window.renderTunnelUI) renderTunnelUI(); $('chapTitle').value = ''; $('rawText').value = ''; $('chunksPreview').innerHTML = ''; await pushDB();
+  };
+  if ($('btnDownloadStruct')) $('btnDownloadStruct').onclick = async () => {
+    const files = Array.of('index.html', 'comic.js', 'tunnel.js', 'audio.js'), out = Array.of('=== ДАМП ' + APP_VER + ' ===', JSON.stringify(DB.voices), JSON.stringify(DB.heroes));
+    for (const fn of files) { try { const r = await fetch(fn + '?t=' + Date.now()); if (r.ok) out.push('\n=== ' + fn + ' ===\n' + await r.text()); } catch (_) {} }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(Array.of(out.join('\n')), { type: 'text/plain;charset=utf-8' })); a.download = 'Comic_' + APP_VER + '.txt'; a.click();
+  };
+})();
