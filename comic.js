@@ -11,6 +11,8 @@ const log = m => { $('log').textContent = '[' + new Date().toLocaleTimeString() 
 const b64e = s => btoa(unescape(encodeURIComponent(s)));
 const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
 
+window.onerror = (msg, url, line) => log('JS ОШИБКА [' + String(url || '').split('/').pop().split('?').at(0) + ':' + line + ']: ' + msg);
+
 async function gh(repo, path, method = 'GET', body = null) {
   const tok = localStorage.getItem('cb_gh');
   if (!tok) throw new Error('Нет GitHub Token');
@@ -42,7 +44,7 @@ async function pullDB() {
     const f = await gh(CFG.data, CFG.dbFile);
     dbSha = f.sha; DB = JSON.parse(b64d(f.content));
     DB.chapters = DB.chapters || new Array(); DB.heroes = DB.heroes || new Array(); DB.voices = DB.voices || new Array(); DB.patches = DB.patches || new Array();
-    $('statusBadge').textContent = 'v2.0 (Открытый)';
+    $('statusBadge').textContent = 'v2.0 (Авто)';
     await loadMicroPatches();
     if (window.renderTunnelUI) renderTunnelUI();
     if (window.renderAudioUI) renderAudioUI();
@@ -73,7 +75,13 @@ async function pushFileToGitHub(repo, filename, content) {
       DB.patches.push(filename);
       await pushDB();
     }
-    log('ГОТОВО: ' + filename + ' записан в GitHub! Подожди 20 сек и обнови страницу.');
+    let sec = 25;
+    log('Принято GitHub: ' + filename + '. Автоперезагрузка через ' + sec + ' сек...');
+    const timer = setInterval(() => {
+      sec--;
+      if (sec > 0) { if (sec % 5 === 0) log('Перезагрузка через ' + sec + ' сек...'); }
+      else { clearInterval(timer); window.location.href = window.location.pathname + '?v=' + Date.now(); }
+    }, 1000);
   } catch (e) { log('ОШИБКА отправки ' + filename + ': ' + e.message); }
 }
 
