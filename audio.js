@@ -93,3 +93,81 @@
   };
   document.querySelector('[data-tab="audio"]')?.addEventListener('click', () => setTimeout(window.renderAudioUI, 60));
 })();
+/* audio.js +APPEND */
+(function () {
+  const ZV_API = Array.of('https:/', 'zvukogram' + '.com', 'index.php?r=api/').join('/');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let wakeLock = null;
+  window.__setWake = async on => {
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+      if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (_) {}
+  };
+  window.__ensureLame = () => window.lamejs ? Promise.resolve() : new Promise(res => {
+    const s = document.createElement('script');
+    s.src = Array.of('https:/', 'cdn.jsdelivr' + '.net', 'npm', 'lamejs@1.2.1', 'lame.min.js').join('/');
+    s.onload = res; s.onerror = res; document.head.appendChild(s);
+  });
+  function getGain(emo) {
+    const e = String(emo || '').toLowerCase();
+    if (/ш[её]пот|вполголоса|испуг|тихо|смущ/.test(e)) return 0.62;
+    if (/злост|ярост|рык|угроз|крик|жёстк|груб/.test(e)) return 1.28;
+    return 1.0;
+  }
+  window.__parseTimeline = function (rawScript, isTest) {
+    let clean = String(rawScript || '').split('===QUESTIONS===').at(0).trim();
+    if (window.applyPhoneticsSmart) clean = window.applyPhoneticsSmart(clean);
+    const vMap = Object.fromEntries((DB.voices || new Array()).map(v => [v.slot, v]));
+    const list = new Array();
+    for (const line of clean.split(/\n+/).map(l => l.trim()).filter(Boolean)) {
+      if (/^<break/i.test(line)) continue;
+      const m = line.match(/^\[(?:СЛОТ:\s*)?(GG1|GG2|SET1|SET2|SET3|SET4|SET5)\b[^\]]*?\]\s*(.+)$/i);
+      const slot = m ? m.at(1).toUpperCase() : 'SET1';
+      const whoM = line.match(/ГОВОРИТ:\s*([^|\]]+)/i), emoM = line.match(/ЭМОЦИЯ:\s*([^|\]]+)/i);
+      const speaker = whoM ? whoM.at(1).trim() : slot, gain = getGain(emoM ? emoM.at(1) : '');
+      const txt = m ? m.at(2).trim() : line.replace(/^\[[^\]]+\]\s*/, '').trim();
+      if (!txt) continue;
+      const cfg = vMap[slot] || vMap.SET1 || {}, voice = cfg.voice_id || '', isClone = /clone/i.test(voice);
+      const dpM = line.match(/dP:\s*([+-]?\d+(?:\.\d+)?)/i), dsM = line.match(/dS:\s*([+-]?\d+(?:\.\d+)?)/i);
+      const pitch = isClone ? Number(cfg.pitch || 0).toFixed(1) : (Number(cfg.pitch || 0) + (dpM ? Number(dpM.at(1)) : 0)).toFixed(1);
+      const speed = Math.max(0.5, Math.min(2.0, Number(cfg.speed || 1) + (dsM ? Number(dsM.at(1)) : 0))).toFixed(2);
+      const batch = /clone|18\+|топтыгин|ollie/i.test(voice) || slot === 'GG1' || slot === 'GG2';
+      list.push({ roleKey: [voice, speaker, pitch, speed].join('|'), slot, speaker, voice, pitch, speed, gain, text: txt, batch });
+    }
+    if (!isTest) return list;
+    const seen = new Set();
+    return list.filter(it => { if (seen.has(it.roleKey)) return false; seen.add(it.roleKey); if (it.text.length > 140) it.text = it.text.slice(0, 140); return true; });
+  };
+  window.__trimSpeech = function (ch, sr, start, end, gain) {
+    let s = start, e = end;
+    while (s < e - 80 && Math.abs(ch[s]) < 0.009) s++;
+    while (e > s + 80 && Math.abs(ch[e - 1]) < 0.009) e--;
+    s = Math.max(start, s - Math.floor(sr * 0.035));
+    e = Math.min(end, e + Math.floor(sr * 0.04));
+    const seg = new Float32Array(Math.max(1, e - s));
+    for (let k = 0; k < seg.length; k++) {
+      let v = ch[s + k] * gain;
+      if (v > 0.92) v = 0.92 + (v - 0.92) * 0.25;
+      if (v < -0.92) v = -0.92 + (v + 0.92) * 0.25;
+      seg[k] = Math.max(-0.98, Math.min(0.98, v));
+    }
+    return { pcm: seg, sr };
+  };
+  window.__reqTts = async function (voice, text, speed, pitch, tok, mail, box, label) {
+    const ep = text.length <= 980 ? 'text' : 'longtext';
+    const d = await (await fetch(ZV_API + ep, { method: 'POST', body: new URLSearchParams({ token: tok, email: mail, voice, text, format: 'mp3', speed, pitch }) })).json();
+    if (d.error) throw new Error(label + ': ' + d.error);
+    if (d.id && window.saveZvTaskId) window.saveZvTaskId(d.id, label);
+    let url = d.file_cors || d.file;
+    for (let i = 0; !url && d.id && i < 90; i++) {
+      await sleep(3500);
+      if (box) box.innerHTML = '⏳ Ожидание рендера <b>' + label + '</b> (' + ((i + 1) * 3.5).toFixed(0) + 'с)...';
+      const s = await (await fetch(ZV_API + 'result', { method: 'POST', body: new URLSearchParams({ token: tok, email: mail, id: String(d.id) }) })).json();
+      if (s.file_cors || s.file) url = s.file_cors || s.file;
+      if (s.status === -1 || s.error) throw new Error(s.error || 'Сбой рендера');
+    }
+    if (!url) throw new Error('Таймаут ожидания для ' + label);
+    return await (await fetch(url)).arrayBuffer();
+  };
+})();
