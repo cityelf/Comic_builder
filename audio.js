@@ -13,37 +13,49 @@ window.renderAudioUI = function () {
   if (!box || !window.DB) return;
   if (!DB.voices) DB.voices = new Array();
   let dirty = false;
-  for (const p of PRESETS) {
+
+  PRESETS.forEach(p => {
     const ex = DB.voices.find(v => v.slot === p.slot);
-    if (!ex) { DB.voices.push({ ...p }); dirty = true; }
+    if (!ex) { DB.voices.push(Object.assign({}, p)); dirty = true; }
     else if ((p.slot === 'SET2' && ex.voice_id === 'Антон') || (p.slot === 'SET3' && ex.voice_id === '18+ Анфиса')) {
       Object.assign(ex, p); dirty = true;
     }
-  }
-  box.innerHTML = '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;font-size:11px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Роль</div><div>Голос</div><div>Темп</div><div>Тон</div><div>▶</div></div>' +
-    PRESETS.map(p => {
-      const v = DB.voices.find(x => x.slot === p.slot) || p;
-      const idx = DB.voices.indexOf(v);
-      return '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)">' +
-        '<div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted);line-height:1.1">' + p.label + '</div></div>' +
-        '<input data-i="' + idx + '" data-f="voice_id" value="' + (v.voice_id || '') + '" style="padding:5px">' +
-        '<input data-i="' + idx + '" data-f="speed" type="number" step="0.05" value="' + (v.speed ?? 1) + '" style="padding:5px 3px">' +
-        '<input data-i="' + idx + '" data-f="pitch" type="number" step="0.5" value="' + (v.pitch ?? 0) + '" style="padding:5px 3px">' +
-        '<button type="button" class="sec btn-vtst" data-i="' + idx + '" style="min-width:auto;padding:5px">▶</button></div>';
-    }).join('');
-  box.querySelectorAll('input').forEach(inp => {
-    inp.onchange = async () => {
-      const item = DB.voices[Number(inp.dataset.i)];
-      if (item) { item[inp.dataset.f] = inp.type === 'number' ? (parseFloat(String(inp.value).replace(',', '.')) || 0) : inp.value.trim(); if (window.pushDB) await pushDB(); }
-    };
   });
-  box.querySelectorAll('.btn-vtst').forEach(btn => {
-    btn.onclick = () => window.testSingleVoice && window.testSingleVoice(Number(btn.dataset.i));
+
+  box.innerHTML = '';
+  PRESETS.forEach(p => {
+    const v = DB.voices.find(x => x.slot === p.slot) || p;
+    const idx = DB.voices.indexOf(v);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:76px 1fr 48px 44px 32px;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)';
+
+    const lbl = document.createElement('div');
+    lbl.innerHTML = '<b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted);line-height:1.1">' + p.label + '</div>';
+
+    const iv = document.createElement('input');
+    iv.value = v.voice_id || ''; iv.style.padding = '5px';
+    iv.onchange = () => { DB.voices.at(idx).voice_id = iv.value.trim(); if (window.pushDB) pushDB(); };
+
+    const is = document.createElement('input');
+    is.type = 'number'; is.step = '0.05'; is.value = v.speed ?? 1; is.style.padding = '5px 2px';
+    is.onchange = () => { DB.voices.at(idx).speed = Number(is.value); if (window.pushDB) pushDB(); };
+
+    const ip = document.createElement('input');
+    ip.type = 'number'; ip.step = '0.5'; ip.value = v.pitch ?? 0; ip.style.padding = '5px 2px';
+    ip.onchange = () => { DB.voices.at(idx).pitch = parseFloat(String(ip.value).replace(',', '.')) || 0; if (window.pushDB) pushDB(); };
+
+    const bt = document.createElement('button');
+    bt.type = 'button'; bt.className = 'sec'; bt.textContent = '▶'; bt.style.cssText = 'min-width:auto;padding:5px';
+    bt.onclick = () => { if (window.testSingleVoice) window.testSingleVoice(idx); };
+
+    row.append(lbl, iv, is, ip, bt);
+    box.appendChild(row);
   });
+
   if (dirty && window.pushDB) pushDB();
 };
 
 setInterval(() => {
   const b = document.getElementById('voicesBox');
-  if (window.DB && DB.voices && b && b.children.length === 0) window.renderAudioUI();
-}, 700);
+  if (window.DB && b && b.children.length === 0) window.renderAudioUI();
+}, 800);
