@@ -1,3 +1,4 @@
+/* audio.js */
 (function () {
   const V_LIST = Array.of(
     { slot: 'GG1', label: 'ГГ 1 (Николай)', voice_id: 'Николай Эльф clone', speed: 1.05, pitch: -1 },
@@ -9,54 +10,70 @@
     { slot: 'SET5', label: 'Женские (интимные)', voice_id: '18+ Анжела', speed: 1.0, pitch: 0 }
   );
 
-  function buildVoicesTable() {
-    const box = document.getElementById('voicesBox');
-    if (!box || !window.DB || !Array.isArray(DB.voices) || DB.voices.length === 0) return;
+  let highestId = setInterval(() => {}, 10000);
+  for (let id = 1; id < highestId; id++) clearInterval(id);
+
+  function syncSevenVoices() {
+    if (!window.DB) return false;
+    if (!Array.isArray(DB.voices)) DB.voices = new Array();
     let dirty = false;
-
-    V_LIST.forEach(p => {
+    const next = new Array();
+    for (const p of V_LIST) {
       const ex = DB.voices.find(v => v.slot === p.slot);
-      if (!ex) { DB.voices.push(Object.assign({}, p)); dirty = true; }
-      else if ((p.slot === 'SET2' && ex.voice_id === 'Антон') || (p.slot === 'SET3' && ex.voice_id === '18+ Анфиса')) {
-        Object.assign(ex, p); dirty = true;
+      if (!ex) { next.push(Object.assign({}, p)); dirty = true; }
+      else {
+        if (ex.label !== p.label) { ex.label = p.label; dirty = true; }
+        if ((p.slot === 'SET2' && ex.voice_id === 'Антон') || (p.slot === 'SET3' && ex.voice_id === '18+ Анфиса')) {
+          Object.assign(ex, p); dirty = true;
+        }
+        next.push(ex);
       }
-    });
-
-    if (box.querySelectorAll('input').length < 21) {
-      box.innerHTML = '';
-      V_LIST.forEach(p => {
-        const v = DB.voices.find(x => x.slot === p.slot) || p;
-        const idx = DB.voices.indexOf(v);
-        const row = document.createElement('div');
-        row.style.cssText = 'display:grid;grid-template-columns:76px 1fr 48px 44px 32px;gap:4px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)';
-
-        const lbl = document.createElement('div');
-        lbl.innerHTML = '<b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted);line-height:1.1">' + p.label + '</div>';
-
-        const iv = document.createElement('input');
-        iv.value = v.voice_id || ''; iv.style.padding = '5px';
-        iv.onchange = () => { DB.voices.at(idx).voice_id = iv.value.trim(); if (window.pushDB) pushDB(); };
-
-        const is = document.createElement('input');
-        is.type = 'number'; is.step = '0.05'; is.value = v.speed ?? 1; is.style.padding = '5px 2px';
-        is.onchange = () => { DB.voices.at(idx).speed = Number(is.value); if (window.pushDB) pushDB(); };
-
-        const ip = document.createElement('input');
-        ip.type = 'number'; ip.step = '0.5'; ip.value = v.pitch ?? 0; ip.style.padding = '5px 2px';
-        ip.onchange = () => { DB.voices.at(idx).pitch = parseFloat(String(ip.value).replace(',', '.')) || 0; if (window.pushDB) pushDB(); };
-
-        const bt = document.createElement('button');
-        bt.type = 'button'; bt.className = 'sec'; bt.textContent = '▶'; bt.style.cssText = 'min-width:auto;padding:5px';
-        bt.onclick = () => { if (window.testSingleVoice) window.testSingleVoice(idx); };
-
-        row.append(lbl, iv, is, ip, bt);
-        box.appendChild(row);
-      });
     }
-
-    if (dirty && window.pushDB) pushDB();
+    if (DB.voices.length !== next.length) dirty = true;
+    DB.voices = next;
+    return dirty;
   }
 
-  window.renderAudioUI = buildVoicesTable;
-  setInterval(buildVoicesTable, 800);
+  window.testSingleVoice = async function (idx) {
+    const v = DB.voices && DB.voices.at(idx);
+    const tok = localStorage.getItem('cb_zv_token'), mail = localStorage.getItem('cb_zv_email');
+    if (!v || !tok || !mail) return log('Проверь голос и ключи Звукограма.');
+    log('Тест голоса: ' + v.voice_id + '...');
+    try {
+      const api = Array.of('https:/', 'zvukogram' + '.com', 'index.php?r=api', 'text').join('/');
+      const fd = new URLSearchParams({ token: tok, email: mail, voice: v.voice_id, text: 'Проверка голоса для роли ' + v.label, format: 'mp3', speed: String(v.speed ?? 1), pitch: String(v.pitch ?? 0) });
+      const d = await (await fetch(api, { method: 'POST', body: fd })).json();
+      const url = d.file_cors || d.file;
+      if (url) { new Audio(url).play(); log('Воспроизведение: ' + v.voice_id); }
+      else log('Ответ Звукограма: ' + JSON.stringify(d).slice(0, 120));
+    } catch (e) { log('Ошибка теста: ' + e.message); }
+  };
+
+  window.renderAudioUI = function () {
+    const box = document.getElementById('voicesBox');
+    if (!box || !window.DB) return;
+    const dirty = syncSevenVoices();
+    box.innerHTML = '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;font-size:11px;color:var(--muted);padding-bottom:4px;border-bottom:1px solid var(--line)"><div>Роль</div><div>Голос</div><div>Темп</div><div>Тон</div><div>▶</div></div>' +
+      DB.voices.map((v, i) =>
+        '<div style="display:grid;grid-template-columns:76px 1fr 50px 44px 34px;gap:5px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)">' +
+        '<div><b>' + v.slot + '</b><div style="font-size:10px;color:var(--muted);line-height:1.1">' + (v.label || '') + '</div></div>' +
+        '<input data-i="' + i + '" data-f="voice_id" value="' + (v.voice_id || '') + '" style="padding:5px">' +
+        '<input data-i="' + i + '" data-f="speed" type="number" step="0.05" value="' + (v.speed ?? 1) + '" style="padding:5px 3px">' +
+        '<input data-i="' + i + '" data-f="pitch" type="number" step="0.5" value="' + (v.pitch ?? 0) + '" style="padding:5px 3px">' +
+        '<button type="button" class="sec" data-play="' + i + '" style="min-width:auto;padding:5px">▶</button></div>'
+      ).join('');
+    box.querySelectorAll('input').forEach(inp => {
+      inp.onchange = async () => {
+        const it = DB.voices.at(Number(inp.dataset.i));
+        if (it) { it[inp.dataset.f] = inp.type === 'number' ? (parseFloat(String(inp.value).replace(',', '.')) || 0) : inp.value.trim(); if (window.pushDB) await pushDB(); }
+      };
+    });
+    box.querySelectorAll('[data-play]').forEach(btn => {
+      btn.onclick = () => window.testSingleVoice(Number(btn.dataset.play));
+    });
+    if (dirty && window.pushDB) pushDB();
+  };
+
+  setTimeout(window.renderAudioUI, 900);
+  document.querySelector('[data-tab="audio"]')?.addEventListener('click', () => setTimeout(window.renderAudioUI, 100));
 })();
